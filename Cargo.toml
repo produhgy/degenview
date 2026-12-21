@@ -243,6 +243,11 @@ uuid = { version = "1", features = ["js"] }
 jiff = { workspace = true, features = ["js"] }
 # `navigator.languages`.
 sys-locale = { version = "0.3.2", features = ["js"] }
+# The browser's network and storage (docs/web-networking.md, crates/store-web), and the futures the
+# startup awaits (IndexedDB, the relay keys) before eframe's web runner starts.
+degenview-net-web.workspace = true
+degenview-store-web = { path = "crates/store-web", version = "0.0.0" }
+wasm-bindgen-futures = "0.4.56"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 oo7 = "0.7"
