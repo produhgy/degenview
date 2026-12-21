@@ -46,7 +46,8 @@ OANDA_PRACTICE = "false"
 #     the venues' keys, written into requests by the relay and never sent to the page
 
 # The storage thread's D1 database for /sync/v1:
-# [[d1_databases]]
-# binding = "DB"
-# database_name = "degenview"
-# database_id = "<id from wrangler d1 create degenview>"
+[[d1_databases]]
+binding = "DB"
+database_name = "degenview"
+database_id = "001d2b21-ccfe-482d-b703-044ff2826ad7"
+migrations_dir = "migrations"
