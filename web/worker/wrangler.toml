@@ -1,0 +1,52 @@
+# The one Worker of DegenView's web build: the relay that the browser's network goes through
+# (/relay/*, docs/web-networking.md), the D1 sync API (/sync/v1/*), and later the app's static files.
+name = "degenview-web"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+# The static app (the shell's build output: index.html, JS glue, .wasm, _headers) from the same
+# Worker, so the page, /relay/*, /sync/* and /api/* share one origin, as COEP needs. Only the API
+# paths run Worker code; everything else is served straight from the asset store.
+[assets]
+directory = "../dist"
+binding = "ASSETS"
+not_found_handling = "none"
+run_worker_first = ["/relay/*", "/sync/*", "/api/*"]
+
+# Phase 1 (Ryan, 2026-12-21): the free workers.dev URL, no Cloudflare Access. The app's files are
+# public; /relay/* and /sync/* are locked by RELAY_TOKEN alone. Version preview URLs stay off.
+# Phase 2 (a domain and a hostname Access app; per-Worker Access refuses WebSocket upgrades):
+# workers_dev = false and routes = [{ pattern = "charts.EXAMPLE.com", custom_domain = true }].
+workers_dev = true
+preview_urls = false
+
+# .wasm files over the 25 MiB static-file limit, served from R2 at the same path (src/large-assets.ts).
+# [[r2_buckets]]
+# binding = "LARGE_ASSETS"
+# bucket_name = "degenview-web-assets"
+
+[vars]
+# Cloudflare Access (phase 2): the team domain (https://<team>.cloudflareaccess.com) and the
+# application's audience tag. Empty in phase 1: then only the bearer token (RELAY_TOKEN) gets in.
+ACCESS_TEAM_DOMAIN = ""
+ACCESS_AUD = ""
+# Origins other than the Worker's own that may call it, comma-separated (a dev server, say).
+ALLOWED_ORIGINS = ""
+# Hosts the relay may ask beyond the built-in venue list (src/hosts.ts), comma-separated.
+# A leading dot allows every subdomain.
+EXTRA_HOSTS = ""
+# Oanda's account id (not secret) and whether it is a practice account.
+OANDA_ACCOUNT = ""
+OANDA_PRACTICE = "false"
+
+# Secrets (wrangler secret put NAME), never vars:
+#   RELAY_TOKEN     the bearer token for a client not behind Access (dev, scripts)
+#   ALPACA_KEY_ID, ALPACA_SECRET, OANDA_TOKEN, CMC_KEY, TIINGO_TOKEN, BITPANDA_KEY
+#     the venues' keys, written into requests by the relay and never sent to the page
+
+# The storage thread's D1 database for /sync/v1:
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "degenview"
+# database_id = "<id from wrangler d1 create degenview>"

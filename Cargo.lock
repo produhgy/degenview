@@ -1419,6 +1419,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "degenview-net-web"
+version = "0.0.0"
+dependencies = [
+ "degenview-market",
+ "degenview-market-core",
+ "js-sys",
+ "serde",
+ "serde_json",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "web-sys",
+ "web-time",
+]
+
+[[package]]
 name = "degenview-pine"
 version = "0.0.0"
 dependencies = [

@@ -1,11 +1,16 @@
+#[cfg(not(target_arch = "wasm32"))]
 use crate::service::net::agent::FollowingAgent;
 use degenview_fundamentals::{Request, Response, Transport, TransportError};
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::LazyLock;
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 /// Longer than a quote's: a long history or a company's whole filing facts take a while.
+#[cfg(not(target_arch = "wasm32"))]
 const TIMEOUT: Duration = Duration::from_secs(30);
 
+#[cfg(not(target_arch = "wasm32"))]
 static AGENT: LazyLock<FollowingAgent> = LazyLock::new(|| {
     FollowingAgent::new(|config| {
         config
@@ -18,6 +23,7 @@ static AGENT: LazyLock<FollowingAgent> = LazyLock::new(|| {
 /// the request's own host only, also across redirects. Pacing and retries are the crate's.
 pub(super) struct NetTransport;
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Transport for NetTransport {
     fn get(&self, request: &Request) -> Result<Response, TransportError> {
         let headers: Vec<(&str, &str)> = request
@@ -47,6 +53,31 @@ impl Transport for NetTransport {
             status,
             body,
             retry_after,
+        })
+    }
+}
+
+/// The browser build: the same GET through the relay, which keeps the keys to their own host
+/// (docs/web-networking.md).
+#[cfg(target_arch = "wasm32")]
+impl Transport for NetTransport {
+    fn get(&self, request: &Request) -> Result<Response, TransportError> {
+        use crate::service::net::http::{self, Error};
+        let headers: Vec<(&str, &str)> = request
+            .headers
+            .iter()
+            .map(|(name, value)| (*name, value.as_str()))
+            .collect();
+        let reply = http::get_reply(&request.url, &headers, request.max_body_bytes).map_err(
+            |error| match error {
+                Error::BodyTooLarge(limit) => TransportError::BodyTooLarge(limit),
+                other => TransportError::Network(other.to_string()),
+            },
+        )?;
+        Ok(Response {
+            status: reply.status,
+            retry_after: reply.header("retry-after").map(str::to_owned),
+            body: reply.bytes.unwrap_or_default(),
         })
     }
 }

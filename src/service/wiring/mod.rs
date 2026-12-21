@@ -12,10 +12,14 @@
 pub mod archive;
 mod cache;
 mod clock;
+// The browser build has no Keychain and no raw sockets: its keys stay in the relay and its
+// questions go over browser WebSockets (`degenview_net_web`, docs/web-networking.md).
+#[cfg(not(target_arch = "wasm32"))]
 mod credentials;
 mod diagnostics;
 mod http;
 mod legs;
+#[cfg(not(target_arch = "wasm32"))]
 mod socket;
 
 use degenview_market::catalog::registry::Registry;
@@ -28,9 +32,15 @@ fn context() -> MarketContext {
     let archive_file = archive::shared();
     MarketContext {
         http: Arc::new(http::NetHttp),
+        #[cfg(not(target_arch = "wasm32"))]
         socket: Arc::new(socket::NetSocket::default()),
+        #[cfg(target_arch = "wasm32")]
+        socket: Arc::new(degenview_net_web::web::web_socket()),
         clock: Arc::new(clock::SystemClock),
+        #[cfg(not(target_arch = "wasm32"))]
         credentials: Arc::new(credentials::KeychainCredentials::app()),
+        #[cfg(target_arch = "wasm32")]
+        credentials: Arc::new(degenview_net_web::web::web_credentials()),
         cache: Arc::new(cache::SharedLookups),
         archive: archive_file.clone(),
         ledger: archive_file,

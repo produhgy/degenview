@@ -1042,6 +1042,23 @@ const MARKET_CRATE_DEPENDENCIES: &[(&str, &[&str])] = &[
         ],
     ),
     ("market-core", &["serde", "serde_json", "thiserror"]),
+    // The browser build's network (docs/web-networking.md): the market ports over XHR and browser
+    // WebSockets. The one crate here that reaches the network, and only on wasm32; its plain-Rust
+    // core (the relay envelope, pacing, the feed state machine) names no `std::net` or `std::fs`.
+    (
+        "net-web",
+        &[
+            "degenview-market",
+            "degenview-market-core",
+            "js-sys",
+            "serde",
+            "serde_json",
+            "wasm-bindgen",
+            "wasm-bindgen-futures",
+            "web-sys",
+            "web-time",
+        ],
+    ),
     // The Pine engine: the market and chart-kind crates, the time zone database, and the saved JSON of
     // its values. No drawing, network or i18n crate.
     (
