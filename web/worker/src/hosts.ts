@@ -59,10 +59,6 @@ export const VENUE_HOSTS: readonly string[] = [
   "www.sec.gov",
   "www.okx.com",
   "ws.okx.com",
-  // TradingView, for the drawings importer (the user's own charts and scripts).
-  "www.tradingview.com",
-  "charts-storage.tradingview.com",
-  "pine-facade.tradingview.com",
 ];
 
 // Hosts asked only for images (logos, icons, flags, market artwork), with `binary: true`, and only an
