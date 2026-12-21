@@ -81,11 +81,11 @@ impl SettingsSection {
         Self::About,
     ];
 
-    /// The sections this build shows. iCloud Sync only exists where it can work.
+    /// The sections this build shows. Sync only exists where it can work.
     pub fn visible() -> impl Iterator<Item = Self> {
         Self::ALL
             .into_iter()
-            .filter(|section| *section != Self::Sync || crate::platform::has_icloud_sync())
+            .filter(|section| *section != Self::Sync || crate::platform::has_sync())
     }
 
     pub fn title(self) -> &'static str {
