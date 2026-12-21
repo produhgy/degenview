@@ -254,6 +254,11 @@ sys-locale = { version = "0.3.2", features = ["js"] }
 degenview-net-web.workspace = true
 degenview-store-web = { path = "crates/store-web", version = "0.0.0" }
 wasm-bindgen-futures = "0.4.56"
+# The entry point the page calls (src/web) and the canvas it hands over.
+wasm-bindgen = "0.2.129"
+web-sys = { version = "0.3.106", features = ["HtmlCanvasElement"] }
+# eframe's console logger for the browser build.
+log = "0.4"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 oo7 = "0.7"

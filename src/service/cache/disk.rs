@@ -190,7 +190,7 @@ impl DiskCache {
 
     pub fn read(&self, kind: Kind, name: &str) -> Option<Stored> {
         let path = self.path(kind, name)?;
-        let modified = fs::metadata(&path).ok()?.modified().ok()?;
+        let modified = crate::clock::file_time(fs::metadata(&path).ok()?.modified().ok()?);
         let bytes = fs::read(&path).ok()?;
         Some(Stored { bytes, modified })
     }
@@ -393,7 +393,9 @@ fn walk(directory: &Path) -> Vec<File> {
                 files.push(File {
                     path: entry.path(),
                     len: metadata.len(),
-                    modified: metadata.modified().unwrap_or(SystemTime::UNIX_EPOCH),
+                    modified: metadata
+                        .modified()
+                        .map_or(SystemTime::UNIX_EPOCH, crate::clock::file_time),
                 });
             }
         }

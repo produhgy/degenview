@@ -40,7 +40,16 @@ pub fn app_icon() -> std::sync::Arc<egui::IconData> {
     static ICON: OnceLock<Arc<egui::IconData>> = OnceLock::new();
     Arc::clone(ICON.get_or_init(|| {
         let bytes = include_bytes!("../../../assets/brand/DegenView-512-rounded.png");
-        Arc::new(eframe::icon_data::from_png_bytes(bytes).expect("the bundled icon decodes"))
+        // A page has no window icon (the site's favicon stands for it), and eframe's PNG decoder is
+        // native only.
+        #[cfg(target_arch = "wasm32")]
+        let icon = {
+            let _ = bytes;
+            egui::IconData::default()
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let icon = eframe::icon_data::from_png_bytes(bytes).expect("the bundled icon decodes");
+        Arc::new(icon)
     }))
 }
 

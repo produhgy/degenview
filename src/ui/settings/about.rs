@@ -34,7 +34,7 @@ fn build_time_ms() -> Option<i64> {
     let modified = std::env::current_exe()
         .ok()
         .and_then(|path| path.metadata().ok())
-        .and_then(|metadata| metadata.modified().ok())
+        .and_then(|metadata| metadata.modified().ok().map(crate::clock::file_time))
         .and_then(|modified| modified.duration_since(UNIX_EPOCH).ok())
         .and_then(|since| i64::try_from(since.as_millis()).ok());
     pick_build_time(modified, env!("DEGENVIEW_BUILD_TIME_MS").parse().ok())

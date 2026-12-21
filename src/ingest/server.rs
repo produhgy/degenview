@@ -69,7 +69,7 @@ impl Server {
             .build()?;
         let listener = {
             let _entered = runtime.enter();
-            tokio::net::TcpListener::from_std(listener)?
+            crate::http_server::TcpListener::from_std(listener)?
         };
         let shared = Arc::new(Shared {
             backend,

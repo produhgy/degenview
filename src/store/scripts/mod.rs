@@ -333,7 +333,7 @@ impl ScriptStore {
         let path = self.file_path(id).ok()??;
         let metadata = fs::metadata(path).ok()?;
         Some(FileStamp {
-            modified_ms: system_time_ms(metadata.modified().ok()?),
+            modified_ms: system_time_ms(crate::clock::file_time(metadata.modified().ok()?)),
             len: metadata.len(),
         })
     }
@@ -595,14 +595,14 @@ impl ScriptStore {
 
             let file_modified = fs::metadata(&path)
                 .and_then(|m| m.modified())
-                .map(system_time_ms)
+                .map(|modified| system_time_ms(crate::clock::file_time(modified)))
                 .unwrap_or_else(|_| now_ms());
             let mut record: Record = match read_json(&self.record_path(&script_id)) {
                 Some(existing) => existing,
                 None => {
                     let created = fs::metadata(&path)
                         .and_then(|m| m.created())
-                        .map(system_time_ms)
+                        .map(|created| system_time_ms(crate::clock::file_time(created)))
                         .unwrap_or_else(|_| now_ms());
                     let fresh = Record {
                         id: script_id.clone(),

@@ -26,6 +26,8 @@ mod sync;
 mod trading;
 mod ui;
 mod workspace;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 use app::DegenViewApp;
 use eframe::egui;
@@ -37,12 +39,14 @@ pub use sync::transport::d1::{D1Config, D1Factory, SyncHttp};
 pub use sync::transport::native::{CloudKitFactory, NativeApi};
 pub use sync::transport::{EventSink, TransportFactory};
 
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run_gui() -> Result<(), Box<dyn std::error::Error>> {
     run_gui_with(None)
 }
 
 /// Runs the app. `sync` connects iCloud Sync to CloudKit; builds without it pass `None` and the
 /// feature stays out of Settings.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn run_gui_with(
     sync: Option<std::sync::Arc<dyn TransportFactory>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -53,35 +57,7 @@ pub fn run_gui_with(
     crash_report::note("opening the database");
     let store = store::open_default()?;
     crash_report::note("database open");
-    // Before the first request: every agent and live feed follows the saved network settings.
-    service::net::init(&degenview_market_core::lock::lock(&store));
-    // Before the first window draws: every label is looked up in this language.
-    host::language::init(&degenview_market_core::lock::lock(&store));
-    // Held until the app ends: the alert service reads data sources only while no app is open.
-    // Without it the two may read one file twice, which changes nothing.
-    let _open = paths::data_dir().and_then(|data| service::custom::away::AppOpen::say(&data).ok());
-    // Before the first chart draws: it asks what each of the user's own series is.
-    {
-        let store = degenview_market_core::lock::lock(&store);
-        let series = store.data_series();
-        service::custom::set_definitions(series.clone());
-        service::custom::supervisor().apply(&store.data_sources(), &series);
-    }
-    // Register the system time-zone offset provider and load the saved chart time zone.
-    model::timezone::set_system_offset_provider(service::system::timezone::local_utc_offset_secs);
-    model::timezone::set_active_timezone(
-        degenview_market_core::lock::lock(&store).chart_timezone(),
-    );
-    // Before the first chart draws: how every chart writes dates and times.
-    model::chart::moment_format::set_active(
-        degenview_market_core::lock::lock(&store).moment_format(),
-    );
-    // Before the first watchlist price is shown: what a crypto or forex market's change is measured from.
-    model::watchlist::daily_change::set_active(
-        degenview_market_core::lock::lock(&store).daily_change(),
-    );
-    // A database copied from another Mac becomes this Mac's own before anything reads its ids.
-    host::sync::adopt_this_mac(&store);
+    let _open = prepare(&store);
     // A finished update leaves the previous app in a hidden folder until the new one has started.
     service::work_queue::submit(service::update::install::cleanup_stale);
     service::work_queue::submit(service::update::install::sync_installed_version);
@@ -164,6 +140,49 @@ pub fn run_gui_with(
             }
         }
     })
+}
+
+/// What the app sets up from the store before its first window, on every target. Returns what is
+/// held until the app ends.
+fn prepare(store: &store::SharedStore) -> Option<service::custom::away::AppOpen> {
+    // Before the first request: every agent and live feed follows the saved network settings.
+    service::net::init(&degenview_market_core::lock::lock(store));
+    // Before the first window draws: every label is looked up in this language.
+    host::language::init(&degenview_market_core::lock::lock(store));
+    // Held until the app ends: the alert service reads data sources only while no app is open.
+    // Without it the two may read one file twice, which changes nothing.
+    // A page has no alert service and no data folder.
+    #[cfg(not(target_arch = "wasm32"))]
+    let open = paths::data_dir().and_then(|data| service::custom::away::AppOpen::say(&data).ok());
+    // Before the first chart draws: it asks what each of the user's own series is.
+    {
+        let store = degenview_market_core::lock::lock(store);
+        let series = store.data_series();
+        service::custom::set_definitions(series.clone());
+        // File, database and stream sources read through what a page lacks; their series show
+        // what the store holds.
+        #[cfg(not(target_arch = "wasm32"))]
+        service::custom::supervisor().apply(&store.data_sources(), &series);
+    }
+    // Register the system time-zone offset provider and load the saved chart time zone.
+    model::timezone::set_system_offset_provider(service::system::timezone::local_utc_offset_secs);
+    model::timezone::set_active_timezone(
+        degenview_market_core::lock::lock(store).chart_timezone(),
+    );
+    // Before the first chart draws: how every chart writes dates and times.
+    model::chart::moment_format::set_active(
+        degenview_market_core::lock::lock(store).moment_format(),
+    );
+    // Before the first watchlist price is shown: what a crypto or forex market's change is measured from.
+    model::watchlist::daily_change::set_active(
+        degenview_market_core::lock::lock(store).daily_change(),
+    );
+    // A database copied from another Mac becomes this Mac's own before anything reads its ids.
+    host::sync::adopt_this_mac(store);
+    #[cfg(not(target_arch = "wasm32"))]
+    return open;
+    #[cfg(target_arch = "wasm32")]
+    None
 }
 
 pub fn run_alert_agent() -> Result<(), Box<dyn std::error::Error>> {

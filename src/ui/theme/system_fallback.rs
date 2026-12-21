@@ -15,7 +15,21 @@
 use super::INTER;
 use super::baseline::{baseline_offset, shifted};
 use eframe::egui;
+#[cfg(not(target_arch = "wasm32"))]
 use egui_system_font_provider::SystemFontProvider;
+/// The browser build cannot list the installed fonts (a page has no font lookup by character), so
+/// other writing systems show boxes there until a font for them is bundled.
+#[cfg(target_arch = "wasm32")]
+struct SystemFontProvider;
+#[cfg(target_arch = "wasm32")]
+impl SystemFontProvider {
+    fn new() -> Self {
+        Self
+    }
+    fn font_for(&self, _request: &egui::FallbackRequest<'_>) -> Option<egui::FontInsert> {
+        None
+    }
+}
 use std::sync::{Arc, LazyLock};
 
 /// One for the whole run: it lists the installed fonts, on a thread of its own, the first time.

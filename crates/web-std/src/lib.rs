@@ -56,3 +56,20 @@ mod pool;
 #[cfg(target_arch = "wasm32")]
 #[path = "wasm/spin.rs"]
 mod spin;
+
+/// The real `std` time types, which the facade's `time` replaces. Third-party crates and `std::fs`
+/// still hand these out (a file's modified time, a crate's `Instant` parameter), so a caller that
+/// receives one converts it (`real_time::to_page_time`).
+#[cfg(target_arch = "wasm32")]
+pub mod real_time {
+    pub use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+    /// The same moment as the page's `SystemTime`. `std::fs` never succeeds in a page, so this is
+    /// reached only through crates that build their own times.
+    pub fn to_page_time(time: SystemTime) -> crate::time::SystemTime {
+        match time.duration_since(UNIX_EPOCH) {
+            Ok(since) => crate::time::UNIX_EPOCH + since,
+            Err(before) => crate::time::UNIX_EPOCH - before.duration(),
+        }
+    }
+}

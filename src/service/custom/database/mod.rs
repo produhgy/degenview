@@ -2,6 +2,7 @@
 //! [`degenview_data::database`] says what a query may be; a SQLite file is read by
 //! `degenview-data-sqlite`, a PostgreSQL server by [`postgres`].
 
+#[cfg_attr(target_arch = "wasm32", path = "postgres_web.rs")]
 mod postgres;
 
 #[cfg(test)]

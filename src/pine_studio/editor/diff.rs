@@ -75,6 +75,13 @@ fn lines(text: &str) -> Vec<&str> {
 
 /// The line-by-line edit script, over anything that compares as lines do.
 fn line_ops<T: Eq + Hash>(old: &[T], new: &[T], deadline: Option<Instant>) -> Vec<DiffOp> {
+    // similar measures its deadline with std's own clock, which a page does not have: the browser
+    // build diffs to the end instead.
+    #[cfg(target_arch = "wasm32")]
+    let deadline: Option<std::real_time::Instant> = {
+        let _ = deadline;
+        None
+    };
     similar::capture_diff_slices_deadline(Algorithm::Myers, old, new, deadline)
 }
 
@@ -273,7 +280,7 @@ pub fn word_ranges(old: &str, new: &str) -> WordRanges {
         Algorithm::Myers,
         &old_text,
         &new_text,
-        Some(Instant::now() + WORD_DEADLINE),
+        word_deadline(),
     );
     let span = |tokens: &[Range<usize>], from: usize, len: usize| {
         (len > 0).then(|| tokens[from].start..tokens[from + len - 1].end)
@@ -912,4 +919,16 @@ mod tests {
             let _ = &new[range.clone()];
         }
     }
+}
+
+/// When the word diff gives up. None in the browser build: similar reads std's own clock, which a
+/// page does not have, so there it diffs to the end (lines are capped at `MAX_WORD_DIFF_LINE`).
+#[cfg(not(target_arch = "wasm32"))]
+fn word_deadline() -> Option<Instant> {
+    Some(Instant::now() + WORD_DEADLINE)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn word_deadline() -> Option<std::real_time::Instant> {
+    None
 }

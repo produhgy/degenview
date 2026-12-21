@@ -9,6 +9,28 @@ mod bucket;
 
 pub use bucket::{TokenBucket, retry_after_secs};
 
+/// The listener the servers accept on. A page cannot listen for connections, so in the browser
+/// build no listener can be made and the servers report that they could not start.
+#[cfg(not(target_arch = "wasm32"))]
+pub use tokio::net::TcpListener;
+#[cfg(target_arch = "wasm32")]
+pub use web::TcpListener;
+
+#[cfg(target_arch = "wasm32")]
+mod web {
+    /// Never made: [`TcpListener::from_std`] always refuses.
+    pub struct TcpListener(pub(super) std::convert::Infallible);
+
+    impl TcpListener {
+        pub fn from_std(_listener: std::net::TcpListener) -> std::io::Result<Self> {
+            Err(std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "a browser cannot listen for connections",
+            ))
+        }
+    }
+}
+
 use crate::model::mcp::Peer;
 use axum::Router;
 use std::sync::Arc;
@@ -75,8 +97,20 @@ pub async fn serve(
 
 /// [`serve`], with every connection wrapped in TLS first when `tls` is given. A client that does
 /// not finish the handshake within `limits.tls_handshake_timeout` is dropped, and its slot freed.
+#[cfg(target_arch = "wasm32")]
 pub async fn serve_with(
-    listener: tokio::net::TcpListener,
+    listener: TcpListener,
+    _app: Router,
+    _limits: ConnectionLimits,
+    _tls: Option<tokio_rustls::TlsAcceptor>,
+    _cancel: CancellationToken,
+) {
+    match listener.0 {}
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn serve_with(
+    listener: TcpListener,
     app: Router,
     limits: ConnectionLimits,
     tls: Option<tokio_rustls::TlsAcceptor>,
@@ -141,6 +175,7 @@ pub async fn serve_with(
     connections.shutdown().await;
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn serve_connection<S>(
     stream: S,
     peer: Peer,

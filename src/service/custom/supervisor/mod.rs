@@ -297,7 +297,7 @@ type Stamp = (Option<SystemTime>, u64);
 
 fn stamp(path: &Path) -> Option<Stamp> {
     let found = std::fs::metadata(path).ok()?;
-    Some((found.modified().ok(), found.len()))
+    Some((found.modified().ok().map(crate::clock::file_time), found.len()))
 }
 
 struct Reader {

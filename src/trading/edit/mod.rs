@@ -79,7 +79,7 @@ impl EditSession {
             _ => String::new(),
         };
         Self {
-            inner: session::EditSession::new(order, now),
+            inner: session::EditSession::new(order, broker_instant(now)),
             price_text,
             size_text,
             problems: Vec::new(),
@@ -149,7 +149,7 @@ impl EditSession {
             return Step::Closed(None);
         };
         let crate_frame = session::EditFrame {
-            now: frame.now,
+            now: broker_instant(frame.now),
             live: frame.live,
             account: frame.account,
             generation: frame.generation,
@@ -171,7 +171,7 @@ impl EditSession {
 
     /// What the user pressed.
     pub fn handle(&mut self, event: EditEvent, now: Instant, venue: &dyn EditVenue) -> Step {
-        match self.inner.handle(event, now, venue) {
+        match self.inner.handle(event, broker_instant(now), venue) {
             session::Step::Open => {
                 self.error = self.inner.state().note.map(note_text);
                 Step::Open
@@ -403,3 +403,16 @@ impl ReviewLine {
 
 #[cfg(test)]
 mod tests;
+
+/// The broker crate's clock is std's own. On native targets that is the app's clock too. A page has
+/// no std clock, and a live order never reaches the browser build (the brokers' connections cannot
+/// open there), so an edit session is never started in it.
+#[cfg(not(target_arch = "wasm32"))]
+fn broker_instant(now: Instant) -> Instant {
+    now
+}
+
+#[cfg(target_arch = "wasm32")]
+fn broker_instant(_now: Instant) -> std::real_time::Instant {
+    unreachable!("live orders cannot be edited in the browser build: brokers do not connect there")
+}

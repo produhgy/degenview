@@ -37,7 +37,8 @@ pub(super) fn lists(host: &str) -> bool {
         let path = path();
         let modified = std::fs::metadata(&path)
             .and_then(|metadata| metadata.modified())
-            .ok();
+            .ok()
+            .map(crate::clock::file_time);
         if modified != cached.modified {
             match std::fs::read(&path) {
                 Ok(bytes) => {

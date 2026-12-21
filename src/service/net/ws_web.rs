@@ -40,3 +40,6 @@ pub fn run_changing(
 ) {
     degenview_net_web::feed::run_changing(WebDialer, session, changes, shutdown, on_link, on_text);
 }
+
+// Raw TCP sockets: present so their callers build, refused at run time by `dial` (no TCP in a page).
+pub use super::ws_native::{Health, Route, configure, dial, set_read_timeout};

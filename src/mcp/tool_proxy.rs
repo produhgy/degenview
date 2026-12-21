@@ -132,7 +132,7 @@ fn run(
         }
     };
     runtime.block_on(async {
-        let listener = match tokio::net::TcpListener::from_std(listener) {
+        let listener = match crate::http_server::TcpListener::from_std(listener) {
             Ok(listener) => listener,
             Err(error) => {
                 let _ = ready.send(Err(format!("Listener error: {error}")));
