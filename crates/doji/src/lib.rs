@@ -6,6 +6,10 @@
 //! [`claude`]) that the app implements, so the loop is tested with scripted ones and builds for any
 //! target.
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 pub mod agent;
 pub mod chat;
 pub mod claude;

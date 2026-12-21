@@ -3,7 +3,7 @@
 # `default-members` is every one of them, so a plain `cargo build` or `cargo test` at the root covers
 # the whole workspace and not only the app package.
 [workspace]
-members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/calendar", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/doji", "crates/net-web", "crates/store-web"]
+members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/calendar", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/doji", "crates/net-web", "crates/store-web", "crates/web-std"]
 default-members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/calendar", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/doji"]
 
 [workspace.package]
@@ -47,6 +47,8 @@ degenview-data-core = { path = "crates/data-core", version = "0.0.0" }
 degenview-data-sqlite = { path = "crates/data-sqlite", version = "0.0.0" }
 # The browser build's network (crates/net-web, docs/web-networking.md). Not a default member: a native build never uses it.
 degenview-net-web = { path = "crates/net-web", version = "0.0.0" }
+# std for the browser build (threads on Web Workers, the page clock, waits that never block the page).
+degenview-web-std = { path = "crates/web-std", version = "0.0.0" }
 # The app's two update unpackers. Each ships on one platform and is tested on all of them, so it is
 # declared twice (target and dev dependency) and versioned here. A release build with an unused
 # dependency fails CI.
@@ -225,6 +227,7 @@ rustls-native-certs = "0.8"
 # `rustls-native-certs` (the system root store: no browser build) with `tokio-postgres` (both are
 # used by the PostgreSQL source alone, which opens a TCP socket).
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+degenview-web-std.workspace = true
 # The same client with the compiled-in root list: the system's store cannot be read from a page.
 tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 # No `net`: mio has no browser build.

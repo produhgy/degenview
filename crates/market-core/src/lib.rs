@@ -3,6 +3,10 @@
 //! person and no network, so the venues (`degenview-market`) and the app both stand on it.
 //! docs/agent-guides/market-data.md.
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 pub mod calendar;
 pub mod decimal;
 pub mod depth;

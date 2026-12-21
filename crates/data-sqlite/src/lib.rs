@@ -5,6 +5,10 @@
 //! - `observation`: every version of every observation, keyed in reading order.
 //! - `change`: the earliest time each recent revision touched, so a reader refreshes only that.
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 mod query;
 mod schema;
 mod values;

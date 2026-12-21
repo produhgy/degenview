@@ -7,6 +7,10 @@
 //! app, a phone app and a browser. How data is fetched and decoded is `degenview-data`'s business.
 //! docs/custom-data.md.
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 mod code;
 mod definition;
 pub mod history;

@@ -17,6 +17,7 @@ serde_json.workspace = true
 web-time = "1.1"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+degenview-web-std.workspace = true
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 js-sys = "0.3"

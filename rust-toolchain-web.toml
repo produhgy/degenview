@@ -1,0 +1,8 @@
+# Toolchain for the browser build (wasm32-unknown-unknown with threads).
+# Native builds keep using the stable toolchain from the repository root.
+# Used explicitly: `cargo +nightly-2026-12-21 ...` (see build.sh). rustc 1.103.0-nightly (47a8f579a 2026-12-20).
+[toolchain]
+channel = "nightly-2026-12-21"
+components = ["rust-src"]
+targets = ["wasm32-unknown-unknown"]
+profile = "minimal"

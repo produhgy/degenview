@@ -1,5 +1,9 @@
 //! Signal selection and notification frequency, independent of the Pine VM and its host.
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 use serde::{Deserialize, Serialize};
 
 /// How the script produced a signal.

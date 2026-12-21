@@ -26,3 +26,6 @@ doctest = false
 [features]
 # Parquet files. Off where a browser build has no use for the codecs, one of which is C.
 parquet = ["dep:bytes", "dep:parquet"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+degenview-web-std.workspace = true

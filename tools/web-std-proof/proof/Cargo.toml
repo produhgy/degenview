@@ -1,0 +1,18 @@
+[package]
+name = "proof"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+degenview-web-std = { path = "../web-std" }
+eframe = { package = "degenview-eframe", version = "=0.37.4", default-features = false, features = ["default_fonts", "persistence", "wgpu", "web_screen_reader"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.129"
+wasm-bindgen-futures = "0.4.79"
+js-sys = "0.3.106"
+web-sys = { version = "0.3.106", features = ["Window", "Document", "Element", "HtmlCanvasElement", "XmlHttpRequest", "Response", "console"] }

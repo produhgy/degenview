@@ -7,6 +7,10 @@
 //! built from, with no I/O, are in `degenview-market-core`. Neither crate draws or writes words for a
 //! person. docs/agent-guides/market-data.md.
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 mod alpaca;
 mod binance;
 mod biquote;

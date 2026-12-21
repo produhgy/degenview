@@ -3,6 +3,10 @@
 //! no drawing, no I/O and no words for a person; the app's hosts run it and its views draw what it
 //! returns.
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 #[cfg(test)]
 mod alloc_count;
 pub mod builtins;

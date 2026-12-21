@@ -7,6 +7,10 @@
 
 #![cfg(target_arch = "wasm32")]
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 // See Cargo.toml: linked for SQLite's host functions.
 use sqlite_wasm_rs as _;
 

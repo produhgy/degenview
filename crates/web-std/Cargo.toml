@@ -1,0 +1,27 @@
+[package]
+name = "degenview-web-std"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+description = "std for the browser build: std itself, with threads, clocks and blocking waits that work on wasm32 with shared memory"
+
+[lib]
+name = "degenview_web_std"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2.129"
+wasm-bindgen-futures = "0.4.79"
+js-sys = "0.3.106"
+web-time = "1.1.0"
+web-sys = { version = "0.3.106", features = [
+    "console",
+    "Blob",
+    "BlobPropertyBag",
+    "Url",
+    "Worker",
+    "WorkerOptions",
+    "WorkerType",
+    "ErrorEvent",
+    "MessageEvent",
+] }

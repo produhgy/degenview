@@ -18,3 +18,6 @@ serde_json.workspace = true
 
 [lib]
 doctest = false
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+degenview-web-std.workspace = true

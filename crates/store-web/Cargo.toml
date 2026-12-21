@@ -10,6 +10,7 @@ publish = false
 # Browser only. Every call is async and must stay on the thread that opened the shelf: IndexedDB
 # handles belong to one JS event loop.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+degenview-web-std.workspace = true
 js-sys = "0.3.83"
 # Not used here: turns on the host functions (clock, randomness, sleep) that rusqlite's SQLite
 # needs in a browser. Without this feature the web build fails to link

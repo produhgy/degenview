@@ -6,6 +6,10 @@
 //! other. Pure logic: no I/O, no drawing, no clock and no words for a person (the names are
 //! `model::labels` in the app). Bars, timeframes, buckets and sources are in `degenview-market-core`.
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 pub mod alert_message;
 pub mod kind;
 pub mod session_choice;

@@ -10,6 +10,10 @@
 //! Nothing here reads a file or a socket, and nothing in a record, a mapping or a source is ever
 //! run: a mapping only names things. docs/custom-data.md.
 
+// The browser build takes std from `degenview-web-std` (crates/web-std): threads, clocks and waits that work in a page.
+#[cfg(target_arch = "wasm32")]
+extern crate degenview_web_std as std;
+
 #[cfg(feature = "parquet")]
 pub mod columnar;
 pub mod csv;
