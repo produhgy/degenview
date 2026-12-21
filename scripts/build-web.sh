@@ -17,7 +17,7 @@ cp web/static/* "$OUT"/
 # relative URLs resolve inside workers.
 "${WASM_BINDGEN:-wasm-bindgen}" --target web --split-linked-modules --out-dir "$OUT/pkg" "$WASM"
 if [[ "$PROFILE" == release ]] && command -v wasm-opt >/dev/null; then
-  wasm-opt -O2 --enable-threads --enable-bulk-memory --enable-mutable-globals \
+  wasm-opt -Oz --enable-threads --enable-bulk-memory --enable-mutable-globals \
     "$OUT/pkg/degenview_web_app_bg.wasm" -o "$OUT/pkg/degenview_web_app_bg.wasm"
 fi
 # A content hash in the module's name, so a long cache never pairs an old page with a new binary.
