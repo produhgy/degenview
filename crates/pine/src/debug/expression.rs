@@ -18,7 +18,11 @@ use crate::syntax::{scopes, traversal};
 use crate::{Lexer, Limits, Parser};
 
 /// Call sites of debugger expressions are numbered from here, far above any script's.
+#[cfg(target_pointer_width = "64")]
 const CALL_SITE_BASE: usize = 1 << 40;
+/// The browser's `usize` is 32 bits wide.
+#[cfg(not(target_pointer_width = "64"))]
+const CALL_SITE_BASE: usize = 1 << 30;
 const MAX_LENGTH: usize = 2_000;
 
 /// An expression the debugger will run: parsed, and checked read-only.

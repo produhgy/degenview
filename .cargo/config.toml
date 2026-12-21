@@ -6,6 +6,13 @@ rustflags = ["-C", "target-feature=+crt-static"]
 [target.aarch64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
 
+# The browser build. getrandom 0.3 and later choose their backend by a cfg, not a feature alone;
+# `wasm_js` is the page's `crypto.getRandomValues` (the feature is turned on in Cargo.toml).
+# RUSTFLAGS in the environment replaces this list rather than adding to it: a script that sets
+# RUSTFLAGS for the browser target (threads, say) has to repeat this flag.
+[target.wasm32-unknown-unknown]
+rustflags = ["--cfg", "getrandom_backend=\"wasm_js\""]
+
 # When resolving (`cargo update`, adding a dependency), skip crate versions published in the last
 # seven days, the same wait Dependabot keeps (.github/dependabot.yml): a hijacked or malicious
 # release is usually yanked or flagged within days. Builds with `--locked` are not affected. To take
