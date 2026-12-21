@@ -1,1 +1,5 @@
 /target
+/pkg-node
+/pkg-web
+/web/pkg
+/web/scripts.json
