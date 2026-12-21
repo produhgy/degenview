@@ -1,0 +1,39 @@
+[package]
+name = "degenview-net-web"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "DegenView's network in a browser: the market ports over XHR and WebSockets, through a Cloudflare Worker relay"
+license.workspace = true
+publish = false
+
+# Everything but `src/web` is plain Rust that builds and tests on any target; `src/web` is the browser glue.
+[dependencies]
+degenview-market.workspace = true
+degenview-market-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# `Instant` that works in a browser (std's panics on wasm32-unknown-unknown) and is std's elsewhere.
+web-time = "1.1"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "BinaryType",
+    "CloseEvent",
+    "Event",
+    "Headers",
+    "MessageEvent",
+    "Request",
+    "RequestInit",
+    "Response",
+    "WebSocket",
+    "Window",
+    "WorkerGlobalScope",
+    "XmlHttpRequest",
+] }
+
+[lib]
+doctest = false

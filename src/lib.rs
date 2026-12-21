@@ -27,6 +27,9 @@ use app::DegenViewApp;
 use eframe::egui;
 
 pub use crash_report::{install_panic_hook, note as note_startup};
+#[cfg(not(target_arch = "wasm32"))]
+pub use sync::transport::d1::UreqHttp;
+pub use sync::transport::d1::{D1Config, D1Factory, SyncHttp};
 pub use sync::transport::native::{CloudKitFactory, NativeApi};
 pub use sync::transport::{EventSink, TransportFactory};
 

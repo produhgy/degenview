@@ -1,6 +1,6 @@
 mod apply;
 mod asset;
-mod core;
+pub(in crate::sync) mod core;
 mod crash;
 mod delete;
 mod identity;

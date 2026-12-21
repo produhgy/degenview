@@ -37,11 +37,14 @@ pub mod pine;
 pub mod portfolio;
 pub mod script_settings;
 pub mod scripts;
+pub mod snapshot;
 pub mod sync;
 pub mod synced_drawing;
 pub mod timeframe_picker;
 pub mod timezone;
 pub mod watchlist;
+#[cfg(target_arch = "wasm32")]
+pub mod web;
 pub mod webhook;
 
 /// A store shared with the UI thread behind a mutex.

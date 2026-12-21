@@ -1,0 +1,10 @@
+# Local development of the sync routes only: `npx wrangler dev -c wrangler.sync-dev.toml`.
+name = "degenview-sync-dev"
+main = "src/sync/dev.ts"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "degenview-sync"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations"
