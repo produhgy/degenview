@@ -110,6 +110,17 @@ only asks hosts on its list (`web/worker/src/hosts.ts`, plus `EXTRA_HOSTS`), and
 is checked again, so it isn't an open proxy. Image-only hosts answer only binary requests whose
 answer is `image/*`.
 
+## Binance from the US
+
+`api.binance.com` and `stream.binance.com` refuse US addresses with HTTP 451. That covers a US
+user's browser and the relay's Cloudflare egress near them. Binance serves the same public spot
+market data, with no key and no regional block, from `data-api.binance.vision` and
+`data-stream.binance.vision`. So the browser build moves spot candles, quotes, depth, trades and
+exchange info, plus the spot WebSocket streams, to those mirrors (`relay::binance_mirror`, applied
+in `WebHttp` and `RelayConfig::socket_url`). Anything else, such as account calls, is left as it
+was. Binance futures (`fapi`, `fstream`) have no mirror and stay unreachable from the US. US users
+pick another venue for perpetuals. Upstream has no Binance.US venue.
+
 ## ureq's agents
 
 Code that builds its own `ureq` agent (`service::net::agent`: the AI assistant's model calls,
@@ -135,7 +146,7 @@ updater, the alert runtime's and broker's proxy use, and the network settings sc
 ## Running
 
 ```sh
-cargo test -p degenview-net-web                                   # 38 tests, natively
+cargo test -p degenview-net-web                                   # 40 tests, natively
 cargo clippy -p degenview-net-web --target wasm32-unknown-unknown
 cd web/worker && npm install && npm test                          # 22 tests
 npx wrangler dev                                                  # put RELAY_TOKEN in .dev.vars

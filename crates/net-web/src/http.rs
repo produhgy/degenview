@@ -108,9 +108,10 @@ impl<T: Transport> WebHttp<T> {
         {
             headers.push(("Content-Type", "application/json"));
         }
+        let url = crate::relay::mirrored(request.url);
         let envelope = Envelope {
             method,
-            url: request.url,
+            url: &url,
             headers,
             body,
             body_base64,
@@ -282,7 +283,7 @@ mod tests {
         let scripted = Scripted::with(&[(200, r#"{"status":200,"headers":[],"body":"[1,2]"}"#)]);
         let body = http(&scripted)
             .get(
-                &Request::get("https://api.binance.com/api/v3/klines")
+                &Request::get("https://api.kraken.com/0/public/OHLC")
                     .headers(&[("Cookie", "A=1")])
                     .max_body_bytes(99),
             )
@@ -294,7 +295,7 @@ mod tests {
             sent[0].1,
             serde_json::json!({
                 "method": "GET",
-                "url": "https://api.binance.com/api/v3/klines",
+                "url": "https://api.kraken.com/0/public/OHLC",
                 "headers": [["Cookie", "A=1"]],
                 "max_body_bytes": 99,
                 "token": "tok",
@@ -326,6 +327,20 @@ mod tests {
             Err(Error::Status(503))
         );
         assert_eq!(scripted.sent.lock().len(), 1);
+    }
+
+    #[test]
+    fn binance_spot_market_data_is_asked_of_its_mirror() {
+        let scripted = Scripted::with(&[(200, r#"{"status":200,"body":"[]"}"#)]);
+        http(&scripted)
+            .get(&Request::get(
+                "https://api.binance.com/api/v3/klines?symbol=BTCUSDT",
+            ))
+            .unwrap();
+        assert_eq!(
+            scripted.sent.lock()[0].1["url"],
+            "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT"
+        );
     }
 
     #[test]
