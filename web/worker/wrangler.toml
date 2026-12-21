@@ -5,6 +5,13 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# Phase 1 (Ryan, 2026-12-21): the free workers.dev URL, no Cloudflare Access. The app's files are
+# public; /relay/* and /sync/* are locked by RELAY_TOKEN alone. Version preview URLs stay off.
+# Phase 2 (a domain and a hostname Access app; per-Worker Access refuses WebSocket upgrades):
+# workers_dev = false and routes = [{ pattern = "charts.EXAMPLE.com", custom_domain = true }].
+workers_dev = true
+preview_urls = false
+
 # The static app (the shell's build output: index.html, JS glue, .wasm, _headers) from the same
 # Worker, so the page, /relay/*, /sync/* and /api/* share one origin, as COEP needs. Only the API
 # paths run Worker code; everything else is served straight from the asset store.
@@ -14,12 +21,6 @@ binding = "ASSETS"
 not_found_handling = "none"
 run_worker_first = ["/relay/*", "/sync/*", "/api/*"]
 
-# Phase 1 (Ryan, 2026-12-21): the free workers.dev URL, no Cloudflare Access. The app's files are
-# public; /relay/* and /sync/* are locked by RELAY_TOKEN alone. Version preview URLs stay off.
-# Phase 2 (a domain and a hostname Access app; per-Worker Access refuses WebSocket upgrades):
-# workers_dev = false and routes = [{ pattern = "charts.EXAMPLE.com", custom_domain = true }].
-workers_dev = true
-preview_urls = false
 
 # .wasm files over the 25 MiB static-file limit, served from R2 at the same path (src/large-assets.ts).
 [[r2_buckets]]
