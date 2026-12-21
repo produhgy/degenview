@@ -42,6 +42,7 @@ impl RelayConfig {
     /// The address a browser WebSocket dials for a venue's `url`: the venue itself, or the relay
     /// when the socket's address or what it sends holds a key, or its host is listed.
     pub fn socket_url(&self, url: &str, sends: &[String]) -> String {
+        let url = &*mirrored(url);
         let relayed = has_placeholder(url)
             || sends.iter().any(|message| has_placeholder(message))
             || host_of(url).is_some_and(|host| {
@@ -65,6 +66,52 @@ impl RelayConfig {
             relayed.push_str(&encode_component(token));
         }
         relayed
+    }
+}
+
+/// Binance's spot API, as its market-data-only mirror where it has one. `api.binance.com` and
+/// `stream.binance.com` refuse US addresses (HTTP 451), and so they refuse a US user's browser and
+/// the relay's Cloudflare egress near them. Binance serves the same public market data, with no
+/// key, from `data-api.binance.vision` and `data-stream.binance.vision`, which it does not
+/// restrict. Only the endpoints the mirror serves are moved; anything else (an account call) is
+/// left as it was. Futures (`fapi`, `fstream`) have no mirror.
+pub fn binance_mirror(url: &str) -> Option<String> {
+    const REST: &str = "https://api.binance.com/api/v3/";
+    const MIRRORED: &[&str] = &[
+        "aggTrades",
+        "avgPrice",
+        "depth",
+        "exchangeInfo",
+        "klines",
+        "ping",
+        "ticker",
+        "trades",
+        "time",
+        "uiKlines",
+    ];
+    if let Some(rest) = url.strip_prefix(REST) {
+        let endpoint = rest.split(['?', '/']).next().unwrap_or("");
+        return MIRRORED
+            .contains(&endpoint)
+            .then(|| format!("https://data-api.binance.vision/api/v3/{rest}"));
+    }
+    for socket in [
+        "wss://stream.binance.com:9443/",
+        "wss://stream.binance.com:443/",
+        "wss://stream.binance.com/",
+    ] {
+        if let Some(rest) = url.strip_prefix(socket) {
+            return Some(format!("wss://data-stream.binance.vision/{rest}"));
+        }
+    }
+    None
+}
+
+/// `url`, moved to its unrestricted mirror where it has one ([`binance_mirror`]).
+pub fn mirrored(url: &str) -> std::borrow::Cow<'_, str> {
+    match binance_mirror(url) {
+        Some(moved) => std::borrow::Cow::Owned(moved),
+        None => std::borrow::Cow::Borrowed(url),
     }
 }
 
@@ -266,7 +313,7 @@ mod tests {
 
     #[test]
     fn a_public_socket_is_dialled_directly() {
-        let url = "wss://stream.binance.com:9443/stream?streams=btcusdt@kline_1m";
+        let url = "wss://stream.bybit.com/v5/public/spot";
         assert_eq!(config().socket_url(url, &[]), url);
     }
 
@@ -292,6 +339,38 @@ mod tests {
         assert_eq!(
             config.socket_url("wss://WS.bitstamp.net", &[]),
             "/relay/ws?url=wss%3A%2F%2FWS.bitstamp.net"
+        );
+    }
+
+    #[test]
+    fn binances_public_market_data_moves_to_its_unrestricted_mirror_and_nothing_else_does() {
+        assert_eq!(
+            binance_mirror("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m")
+                .unwrap(),
+            "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m"
+        );
+        assert_eq!(
+            binance_mirror("https://api.binance.com/api/v3/ticker/24hr").unwrap(),
+            "https://data-api.binance.vision/api/v3/ticker/24hr"
+        );
+        assert_eq!(
+            binance_mirror("https://api.binance.com/api/v3/account"),
+            None
+        );
+        assert_eq!(
+            binance_mirror("https://fapi.binance.com/fapi/v1/klines"),
+            None
+        );
+        assert_eq!(
+            config().socket_url(
+                "wss://stream.binance.com:9443/stream?streams=btcusdt@kline_1m",
+                &[]
+            ),
+            "wss://data-stream.binance.vision/stream?streams=btcusdt@kline_1m"
+        );
+        assert_eq!(
+            binance_mirror("wss://stream.binance.com/stream?streams=btcusdt@depth@100ms").unwrap(),
+            "wss://data-stream.binance.vision/stream?streams=btcusdt@depth@100ms"
         );
     }
 

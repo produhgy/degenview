@@ -12,6 +12,9 @@ export const VENUE_HOSTS: readonly string[] = [
   "fapi.binance.com",
   "stream.binance.com",
   "fstream.binance.com",
+  // Binance's unrestricted market-data mirrors (crates/net-web relay.rs binance_mirror).
+  "data-api.binance.vision",
+  "data-stream.binance.vision",
   "api.bitget.com",
   "ws.bitget.com",
   "api.bitvavo.com",
