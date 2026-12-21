@@ -1880,7 +1880,13 @@ fn calc_bars_count(values: &HashMap<String, RuntimeValue>) -> usize {
         .get("calc_bars_count")
         .and_then(RuntimeValue::int_value)
         .map_or(0, |count| {
-            usize::try_from(count).map_or(0, |count| count.min(MAX_SERIES_CANDLES))
+            // Above `usize::MAX` (a 32-bit target such as wasm32) is still "more than a series holds".
+            if count <= 0 {
+                0
+            } else {
+                usize::try_from(count)
+                    .map_or(MAX_SERIES_CANDLES, |count| count.min(MAX_SERIES_CANDLES))
+            }
         })
 }
 

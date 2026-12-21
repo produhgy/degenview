@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pine in the browser</title>
+<style>
+  body { font: 14px system-ui, sans-serif; margin: 24px; background: #111; color: #ddd; }
+  textarea { width: 100%; height: 220px; font: 13px ui-monospace, monospace; background: #1b1b1b; color: #ddd; border: 1px solid #333; }
+  button { padding: 6px 14px; margin: 8px 0; }
+  canvas { width: 100%; height: 260px; background: #161616; border: 1px solid #333; }
+  pre { white-space: pre-wrap; color: #aaa; }
+</style>
+</head>
+<body>
+<h1>Pine engine (DegenView) running in WebAssembly</h1>
+<p>Runs a Pine v6 script over synthetic one-minute bars, entirely in this tab.</p>
+<textarea id="source">//@version=6
+indicator("RSI", overlay=false)
+r = ta.rsi(close, 14)
+plot(r, "RSI")
+plot(ta.sma(r, 14), "RSI SMA")
+hline(70)
+hline(30)</textarea>
+<div>Bars <input id="bars" type="number" value="2000" min="10" max="100000"> <button id="run">Run</button></div>
+<canvas id="chart" width="1200" height="260"></canvas>
+<pre id="report"></pre>
+<pre id="batch"></pre>
+<script type="module">
+import init, { run_script } from './pkg/pine_wasm.js';
+await init();
+const colors = ['#4fc3f7', '#ffb74d', '#81c784', '#e57373', '#ba68c8', '#fff176'];
+function draw(report) {
+  const canvas = document.getElementById('chart'), g = canvas.getContext('2d');
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  const all = report.plots.flatMap(p => p.values).filter(v => v !== null && isFinite(v));
+  if (!all.length) return;
+  const lo = Math.min(...all), hi = Math.max(...all), n = report.bar_count;
+  report.plots.forEach((plot, i) => {
+    g.strokeStyle = colors[i % colors.length]; g.beginPath();
+    let pen = false;
+    plot.values.forEach((v, x) => {
+      if (v === null) { pen = false; return; }
+      const px = x / (n - 1) * canvas.width, py = canvas.height - (v - lo) / (hi - lo || 1) * canvas.height;
+      pen ? g.lineTo(px, py) : g.moveTo(px, py); pen = true;
+    });
+    g.stroke();
+  });
+}
+function run() {
+  const report = JSON.parse(run_script(document.getElementById('source').value, Number(document.getElementById('bars').value)));
+  draw(report);
+  const { plots, ...rest } = report;
+  document.getElementById('report').textContent = JSON.stringify({ ...rest, plots: plots.map(p => p.title) }, null, 2);
+}
+document.getElementById('run').onclick = run;
+run();
+// ?batch=1 runs every script in scripts.json and prints one line each, for comparing with the native build.
+if (new URLSearchParams(location.search).has('batch')) {
+  const scripts = await (await fetch('scripts.json')).json();
+  const lines = [];
+  for (const [name, src] of Object.entries(scripts)) {
+    const r = JSON.parse(run_script(src, 5000));
+    lines.push(`${name} ${r.status} ${r.output_digest} ${r.elapsed_ms.toFixed(0)}ms`);
+  }
+  document.getElementById('batch').textContent = 'BATCH\n' + lines.join('\n') + '\nEND';
+}
+</script>
+</body>
+</html>
