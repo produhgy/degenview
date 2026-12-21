@@ -139,7 +139,7 @@ pub fn run(source: &str, bars: &[Kline], now_ms: impl Fn() -> f64) -> Report {
         ticker_id: "BINANCE:BTCUSDT".to_owned(),
         currency: "USD".to_owned(),
         kind: "crypto".to_owned(),
-        base_currency: None,
+        base_currency: Some("BTC".to_owned()),
         ..SymbolInfo::default()
     };
     let security = SyntheticSecurity {

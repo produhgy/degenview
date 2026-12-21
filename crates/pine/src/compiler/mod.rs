@@ -367,9 +367,17 @@ fn apply_declaration(
     metadata: &mut DeclarationMetadata,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if let Some(first) = declaration.arguments.first()
-        && first.name.as_deref().is_none_or(|n| n == "title")
-        && let Some(RuntimeValue::String(title)) = constant_value(&first.value, environment)
+    // The title is the first argument when it is positional; named, it may come anywhere
+    // (`indicator(shorttitle = "X", title = "Y")`).
+    let title = match declaration.arguments.first() {
+        Some(first) if first.name.is_none() => Some(first),
+        _ => declaration
+            .arguments
+            .iter()
+            .find(|argument| argument.name.as_deref() == Some("title")),
+    };
+    if let Some(title) = title
+        && let Some(RuntimeValue::String(title)) = constant_value(&title.value, environment)
     {
         metadata.title = title;
         return apply_remaining(declaration, environment, metadata, diagnostics);
@@ -1584,6 +1592,24 @@ mod tests {
             &NoLibraries,
         );
         assert!(program.diagnostics.iter().any(|d| d.code == "PINE0002"));
+    }
+
+    #[test]
+    fn a_named_title_may_follow_other_arguments() {
+        let program = compile(
+            "//@version=6\nindicator(shorttitle = \"S\", title = \"Long title\", overlay = true)\nplot(close)",
+            Limits::default(),
+            &NoLibraries,
+        );
+        assert!(program.is_valid(), "{:?}", program.diagnostics);
+        assert_eq!(program.declaration.title, "Long title");
+        assert_eq!(program.declaration.short_title.as_deref(), Some("S"));
+        let untitled = compile(
+            "//@version=6\nindicator(overlay = true)\nplot(close)",
+            Limits::default(),
+            &NoLibraries,
+        );
+        assert!(untitled.diagnostics.iter().any(|d| d.code == "PINE3002"));
     }
 
     #[test]
