@@ -26995,3 +26995,51 @@ msgstr "No se lee ni se envía nada a Cloudflare hasta que aceptes. A continuaci
 #: src/ui/settings/window.rs
 msgid "Sync"
 msgstr "Sincronización"
+
+#: src/host/sync/mod.rs
+msgid "Could not forget the old sync account: {error}"
+msgstr "No se pudo olvidar la cuenta de sincronización anterior: {error}"
+
+#: src/sync/transport/service.rs
+msgid "Enter the server's address, such as https://degenview.example.workers.dev."
+msgstr "Introduce la dirección del servidor, por ejemplo https://degenview.example.workers.dev."
+
+#: src/sync/transport/service.rs
+msgid "Enter your Cloudflare sync server's address and token above to sync."
+msgstr "Introduce arriba la dirección y el token de tu servidor de sincronización de Cloudflare para sincronizar."
+
+#: src/ui/settings/sync.rs
+msgid "Replace token"
+msgstr "Reemplazar token"
+
+#: src/ui/settings/sync.rs
+msgid "Server address"
+msgstr "Dirección del servidor"
+
+#: src/ui/settings/sync.rs
+msgid "Set for this session by DEGENVIEW_SYNC_URL: {url}"
+msgstr "Definido para esta sesión por DEGENVIEW_SYNC_URL: {url}"
+
+#: src/ui/settings/sync.rs
+msgid "Sync with"
+msgstr "Sincronizar con"
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between the Macs signed in to your Apple Account."
+msgstr "Sincroniza entre los Mac que tienen iniciada sesión con tu cuenta de Apple."
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between your Macs, PCs and the web app through your own Cloudflare Worker."
+msgstr "Sincroniza entre tus Mac, tus PC y la app web a través de tu propio Worker de Cloudflare."
+
+#: src/sync/transport/service.rs
+msgid "This build of DegenView can't sync with iCloud."
+msgstr "Esta compilación de DegenView no puede sincronizar con iCloud."
+
+#: src/ui/settings/sync.rs
+msgid "Turn sync off to change where it syncs."
+msgstr "Desactiva la sincronización para cambiar dónde se sincroniza."
+
+#: src/ui/settings/sync.rs
+msgid "Your DegenView Worker, such as https://degenview.example.workers.dev."
+msgstr "Tu Worker de DegenView, por ejemplo https://degenview.example.workers.dev."

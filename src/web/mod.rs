@@ -7,6 +7,7 @@
 use crate::app::DegenViewApp;
 use crate::sync::transport::TransportFactory;
 use crate::sync::transport::d1::{BrowserHttp, D1Config, D1Factory};
+use crate::sync::transport::service::ServiceSwitch;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
@@ -40,10 +41,13 @@ pub async fn start(
         .map_err(|error| JsValue::from_str(&format!("could not open the database: {error}")))?;
     let _open = crate::prepare(&store);
 
-    let sync: Option<Arc<dyn TransportFactory>> = Some(Arc::new(D1Factory::new(D1Config {
-        base_url: String::new(),
-        http: Arc::new(BrowserHttp { token }),
-    })));
+    // Sync goes through the site's own Worker; there is no iCloud in a browser.
+    let sync: Option<Arc<dyn TransportFactory>> = Some(Arc::new(ServiceSwitch::fixed_cloudflare(
+        Arc::new(D1Factory::new(D1Config {
+            base_url: String::new(),
+            http: Arc::new(BrowserHttp { token }),
+        })),
+    )));
 
     let options = eframe::WebOptions::default();
     eframe::WebRunner::new()

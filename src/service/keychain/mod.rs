@@ -12,5 +12,6 @@ pub mod secret_service;
 #[cfg(test)]
 pub(crate) mod shared_stores;
 pub mod snapshot_secrets;
+pub mod sync_token;
 pub mod webhook_secrets;
 pub mod windows_credentials;

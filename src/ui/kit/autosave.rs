@@ -6,7 +6,7 @@ use eframe::egui;
 /// when its field lost focus (Enter included) or the typing paused for [`Autosave::PAUSE`]. A
 /// secret waits for the field to lose focus only: a pause in the middle of a key must not save half
 /// of it.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Autosave {
     since: Option<std::time::Instant>,
     on_blur: bool,

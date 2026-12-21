@@ -776,3 +776,121 @@ fn the_worker_applying_for_a_covered_window_does_not_acknowledge_a_failed_batch_
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// Where the token goes in tests.
+#[derive(Default)]
+struct MemoryToken(Mutex<Option<String>>);
+
+impl crate::sync::transport::service::TokenSlot for Arc<MemoryToken> {
+    fn read(&self) -> Option<String> {
+        lock(&self.0).clone()
+    }
+    fn save(&self, token: &str) -> Result<(), String> {
+        *lock(&self.0) = Some(token.to_owned());
+        Ok(())
+    }
+    fn is_saved(&self) -> bool {
+        lock(&self.0).is_some()
+    }
+}
+
+#[test]
+fn switching_from_icloud_to_cloudflare_starts_afresh_there_and_leaves_icloud_alone() {
+    let icloud = MockCloud::new();
+    let cloudflare = MockCloud::new();
+    let store: SharedStore = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+    let root = scratch("switch");
+    let built = Arc::new(Mutex::new(Vec::<(String, String)>::new()));
+    let services = {
+        let cloudflare = cloudflare.clone();
+        let built = built.clone();
+        ServiceSwitch::configurable(
+            Some(Arc::new(MockFactory {
+                cloud: icloud.clone(),
+                device: "Mac A".into(),
+                environment: Ok("Development".into()),
+            })),
+            Box::new(move |url, token| {
+                lock(&built).push((url, token));
+                Arc::new(MockFactory {
+                    cloud: cloudflare.clone(),
+                    device: "Mac A".into(),
+                    environment: Ok("D1".into()),
+                }) as Arc<dyn TransportFactory>
+            }),
+            Box::new(Arc::new(MemoryToken::default())),
+            None,
+        )
+    };
+    let host = SyncHost::new(
+        store.clone(),
+        Some(Arc::new(services)),
+        None,
+        root.join("Backups"),
+        Arc::new(|| {}),
+    );
+    let a = Rig {
+        host,
+        store,
+        scripts_dir: root,
+    };
+    let service = a.host.view().service.unwrap();
+    assert_eq!(service.chosen, SyncService::ICloud);
+    assert_eq!(
+        service.offered,
+        [SyncService::ICloud, SyncService::Cloudflare]
+    );
+
+    a.put_watchlist(10, "Mine");
+    a.set_up(JoinMode::Merge);
+    assert_eq!(icloud.names(), ["watchlist.10"]);
+
+    // Nothing changes while sync is on.
+    a.host
+        .act(SyncAction::ChooseService(SyncService::Cloudflare));
+    a.wait("the choice refused", |v| {
+        v.service.as_ref().unwrap().chosen == SyncService::ICloud && v.enabled
+    });
+
+    a.host.act(SyncAction::Disable);
+    a.wait("off", |v| !v.enabled && v.phase == Phase::Off);
+    a.host
+        .act(SyncAction::ChooseService(SyncService::Cloudflare));
+    a.wait("Cloudflare chosen, waiting for its server", |v| {
+        v.service.as_ref().unwrap().chosen == SyncService::Cloudflare && v.unavailable.is_some()
+    });
+    a.host.act(SyncAction::SetCloudflare {
+        url: "my-worker.workers.dev".into(),
+        token: Some(TypedToken("secret".into())),
+    });
+    a.wait("the server saved", |v| v.unavailable.is_none());
+    assert!(
+        a.host
+            .view()
+            .service
+            .unwrap()
+            .cloudflare
+            .unwrap()
+            .token_saved
+    );
+
+    // Turning it on asks again which account and how to combine, as the first time did.
+    a.set_up(JoinMode::Merge);
+    assert_eq!(cloudflare.names(), ["watchlist.10"]);
+    assert_eq!(icloud.names(), ["watchlist.10"], "iCloud keeps its copy");
+    assert_eq!(
+        lock(&built).as_slice(),
+        &[(
+            "https://my-worker.workers.dev".to_owned(),
+            "secret".to_owned()
+        )]
+    );
+    assert_eq!(a.host.view().environment.as_deref(), Some("D1"));
+    assert_eq!(
+        a.store
+            .lock()
+            .unwrap()
+            .setting::<SyncService>(crate::sync::transport::service::SERVICE_KEY),
+        Some(SyncService::Cloudflare)
+    );
+}

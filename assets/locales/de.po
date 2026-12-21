@@ -27057,3 +27057,51 @@ msgstr "Bis du zustimmst, wird nichts aus Cloudflare gelesen oder dorthin gesend
 #: src/ui/settings/window.rs
 msgid "Sync"
 msgstr "Synchronisation"
+
+#: src/host/sync/mod.rs
+msgid "Could not forget the old sync account: {error}"
+msgstr "Das alte Synchronisationskonto konnte nicht entfernt werden: {error}"
+
+#: src/sync/transport/service.rs
+msgid "Enter the server's address, such as https://degenview.example.workers.dev."
+msgstr "Gib die Adresse des Servers ein, etwa https://degenview.example.workers.dev."
+
+#: src/sync/transport/service.rs
+msgid "Enter your Cloudflare sync server's address and token above to sync."
+msgstr "Gib oben die Adresse und das Token deines Cloudflare-Synchronisationsservers ein, um zu synchronisieren."
+
+#: src/ui/settings/sync.rs
+msgid "Replace token"
+msgstr "Token ersetzen"
+
+#: src/ui/settings/sync.rs
+msgid "Server address"
+msgstr "Serveradresse"
+
+#: src/ui/settings/sync.rs
+msgid "Set for this session by DEGENVIEW_SYNC_URL: {url}"
+msgstr "Für diese Sitzung durch DEGENVIEW_SYNC_URL festgelegt: {url}"
+
+#: src/ui/settings/sync.rs
+msgid "Sync with"
+msgstr "Synchronisieren mit"
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between the Macs signed in to your Apple Account."
+msgstr "Synchronisiert zwischen den Macs, die mit deinem Apple Account angemeldet sind."
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between your Macs, PCs and the web app through your own Cloudflare Worker."
+msgstr "Synchronisiert zwischen deinen Macs, PCs und der Web-App über deinen eigenen Cloudflare Worker."
+
+#: src/sync/transport/service.rs
+msgid "This build of DegenView can't sync with iCloud."
+msgstr "Dieser Build von DegenView kann nicht mit iCloud synchronisieren."
+
+#: src/ui/settings/sync.rs
+msgid "Turn sync off to change where it syncs."
+msgstr "Schalte die Synchronisation aus, um zu ändern, wohin synchronisiert wird."
+
+#: src/ui/settings/sync.rs
+msgid "Your DegenView Worker, such as https://degenview.example.workers.dev."
+msgstr "Dein DegenView Worker, etwa https://degenview.example.workers.dev."

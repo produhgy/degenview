@@ -25,9 +25,9 @@ mod store;
 mod sync;
 mod trading;
 mod ui;
-mod workspace;
 #[cfg(target_arch = "wasm32")]
 mod web;
+mod workspace;
 
 use app::DegenViewApp;
 use eframe::egui;
@@ -44,8 +44,32 @@ pub fn run_gui() -> Result<(), Box<dyn std::error::Error>> {
     run_gui_with(None)
 }
 
-/// Runs the app. `sync` connects iCloud Sync to CloudKit; builds without it pass `None` and the
-/// feature stays out of Settings.
+/// Runs the app. `sync` connects iCloud Sync to CloudKit; builds without it pass `None`, and the
+/// Sync page offers only Cloudflare (`sync_services`).
+/// Sync on the desktop: iCloud where the build has CloudKit, and the user's own Cloudflare Worker
+/// (`sync::transport::d1`) everywhere, chosen on the Sync page. `DEGENVIEW_SYNC_URL` and
+/// `DEGENVIEW_SYNC_TOKEN` name the Worker for the session in place of the saved one.
+#[cfg(not(target_arch = "wasm32"))]
+fn sync_services(
+    icloud: Option<std::sync::Arc<dyn TransportFactory>>,
+) -> std::sync::Arc<dyn TransportFactory> {
+    use std::sync::Arc;
+    let environment = std::env::var("DEGENVIEW_SYNC_URL")
+        .ok()
+        .zip(std::env::var("DEGENVIEW_SYNC_TOKEN").ok());
+    Arc::new(sync::transport::service::ServiceSwitch::configurable(
+        icloud,
+        Box::new(|base_url, token| {
+            Arc::new(D1Factory::new(D1Config {
+                base_url,
+                http: Arc::new(UreqHttp::new(token)),
+            })) as Arc<dyn TransportFactory>
+        }),
+        Box::new(service::keychain::sync_token::SyncTokenStore::shared()),
+        environment,
+    ))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn run_gui_with(
     sync: Option<std::sync::Arc<dyn TransportFactory>>,
@@ -58,6 +82,7 @@ pub fn run_gui_with(
     let store = store::open_default()?;
     crash_report::note("database open");
     let _open = prepare(&store);
+    let sync = Some(sync_services(sync));
     // A finished update leaves the previous app in a hidden folder until the new one has started.
     service::work_queue::submit(service::update::install::cleanup_stale);
     service::work_queue::submit(service::update::install::sync_installed_version);
@@ -166,9 +191,7 @@ fn prepare(store: &store::SharedStore) -> Option<service::custom::away::AppOpen>
     }
     // Register the system time-zone offset provider and load the saved chart time zone.
     model::timezone::set_system_offset_provider(service::system::timezone::local_utc_offset_secs);
-    model::timezone::set_active_timezone(
-        degenview_market_core::lock::lock(store).chart_timezone(),
-    );
+    model::timezone::set_active_timezone(degenview_market_core::lock::lock(store).chart_timezone());
     // Before the first chart draws: how every chart writes dates and times.
     model::chart::moment_format::set_active(
         degenview_market_core::lock::lock(store).moment_format(),

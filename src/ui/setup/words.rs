@@ -52,6 +52,9 @@ pub fn icon(step: StepKey) -> Icon {
 pub fn title(step: StepKey) -> &'static str {
     match step {
         StepKey::TradingView => tr!("Import from TradingView"),
+        // The step is only offered where iCloud is (`host::setup::survey`), and says so, while the
+        // Settings page it opens is named for both services.
+        StepKey::Sync => tr!("iCloud Sync"),
         _ => section(step).map_or("", SettingsSection::title),
     }
 }

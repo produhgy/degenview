@@ -27093,3 +27093,51 @@ msgstr "आपकी सहमति के बिना Cloudflare से क�
 #: src/ui/settings/window.rs
 msgid "Sync"
 msgstr "सिंक"
+
+#: src/host/sync/mod.rs
+msgid "Could not forget the old sync account: {error}"
+msgstr "पुराना सिंक खाता हटाया नहीं जा सका: {error}"
+
+#: src/sync/transport/service.rs
+msgid "Enter the server's address, such as https://degenview.example.workers.dev."
+msgstr "सर्वर का पता डालें, जैसे https://degenview.example.workers.dev."
+
+#: src/sync/transport/service.rs
+msgid "Enter your Cloudflare sync server's address and token above to sync."
+msgstr "सिंक करने के लिए ऊपर अपने Cloudflare सिंक सर्वर का पता और टोकन डालें।"
+
+#: src/ui/settings/sync.rs
+msgid "Replace token"
+msgstr "टोकन बदलें"
+
+#: src/ui/settings/sync.rs
+msgid "Server address"
+msgstr "सर्वर का पता"
+
+#: src/ui/settings/sync.rs
+msgid "Set for this session by DEGENVIEW_SYNC_URL: {url}"
+msgstr "इस सत्र के लिए DEGENVIEW_SYNC_URL द्वारा तय: {url}"
+
+#: src/ui/settings/sync.rs
+msgid "Sync with"
+msgstr "इसके साथ सिंक करें"
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between the Macs signed in to your Apple Account."
+msgstr "आपके Apple Account से साइन इन किए गए Mac के बीच सिंक करता है।"
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between your Macs, PCs and the web app through your own Cloudflare Worker."
+msgstr "आपके अपने Cloudflare Worker के ज़रिए आपके Mac, PC और वेब ऐप के बीच सिंक करता है।"
+
+#: src/sync/transport/service.rs
+msgid "This build of DegenView can't sync with iCloud."
+msgstr "DegenView का यह बिल्ड iCloud के साथ सिंक नहीं कर सकता।"
+
+#: src/ui/settings/sync.rs
+msgid "Turn sync off to change where it syncs."
+msgstr "सिंक कहाँ होता है, यह बदलने के लिए सिंक बंद करें।"
+
+#: src/ui/settings/sync.rs
+msgid "Your DegenView Worker, such as https://degenview.example.workers.dev."
+msgstr "आपका DegenView Worker, जैसे https://degenview.example.workers.dev."

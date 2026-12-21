@@ -29590,3 +29590,51 @@ msgstr "Nic nie jest odczytywane z Cloudflare ani tam wysyłane, dopóki się ni
 #: src/ui/settings/window.rs
 msgid "Sync"
 msgstr "Synchronizacja"
+
+#: src/host/sync/mod.rs
+msgid "Could not forget the old sync account: {error}"
+msgstr "Nie udało się zapomnieć poprzedniego konta synchronizacji: {error}"
+
+#: src/sync/transport/service.rs
+msgid "Enter the server's address, such as https://degenview.example.workers.dev."
+msgstr "Wpisz adres serwera, na przykład https://degenview.example.workers.dev."
+
+#: src/sync/transport/service.rs
+msgid "Enter your Cloudflare sync server's address and token above to sync."
+msgstr "Aby synchronizować, wpisz powyżej adres i token swojego serwera synchronizacji Cloudflare."
+
+#: src/ui/settings/sync.rs
+msgid "Replace token"
+msgstr "Zastąp token"
+
+#: src/ui/settings/sync.rs
+msgid "Server address"
+msgstr "Adres serwera"
+
+#: src/ui/settings/sync.rs
+msgid "Set for this session by DEGENVIEW_SYNC_URL: {url}"
+msgstr "Ustawione na tę sesję przez DEGENVIEW_SYNC_URL: {url}"
+
+#: src/ui/settings/sync.rs
+msgid "Sync with"
+msgstr "Synchronizuj z"
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between the Macs signed in to your Apple Account."
+msgstr "Synchronizuje między Macami zalogowanymi na Twoje konto Apple."
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between your Macs, PCs and the web app through your own Cloudflare Worker."
+msgstr "Synchronizuje między Twoimi Macami, komputerami PC i aplikacją webową przez Twój własny Worker Cloudflare."
+
+#: src/sync/transport/service.rs
+msgid "This build of DegenView can't sync with iCloud."
+msgstr "Ta wersja DegenView nie może synchronizować z iCloud."
+
+#: src/ui/settings/sync.rs
+msgid "Turn sync off to change where it syncs."
+msgstr "Wyłącz synchronizację, aby zmienić, dokąd jest wykonywana."
+
+#: src/ui/settings/sync.rs
+msgid "Your DegenView Worker, such as https://degenview.example.workers.dev."
+msgstr "Twój Worker DegenView, na przykład https://degenview.example.workers.dev."

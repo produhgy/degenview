@@ -494,18 +494,9 @@ pub fn reveal_in_file_manager(path: &std::path::Path) {
 }
 
 /// Whether this build can sync with iCloud: the Swift CloudKit bridge is macOS-only and compiled
-/// in only with the `icloud` feature. Settings hides the page otherwise.
+/// in only with the `icloud` feature. Elsewhere the Sync page offers Cloudflare only.
 pub const fn has_icloud_sync() -> bool {
     cfg!(all(target_os = "macos", feature = "icloud"))
-}
-
-/// Whether this build can sync at all: through iCloud, or through the web build's Cloudflare D1
-/// Worker. The browser always has the Worker; a desktop build has it when `DEGENVIEW_SYNC_URL`
-/// names one (`main.rs`, `d1_sync`). Settings shows the Sync page then.
-pub fn has_sync() -> bool {
-    has_icloud_sync()
-        || cfg!(target_arch = "wasm32")
-        || std::env::var_os("DEGENVIEW_SYNC_URL").is_some_and(|url| !url.is_empty())
 }
 
 #[cfg(test)]

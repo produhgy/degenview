@@ -22,6 +22,7 @@ use crate::sync::engine::initial::{JoinMode, JoinSummary, finish_join, summarize
 use crate::sync::engine::scripts::scan_scripts;
 use crate::sync::record::policy::Category;
 use crate::sync::record::scripts::{NoScripts, ScriptCache, ScriptSink};
+use crate::sync::transport::service::{ServiceSwitch, ServiceView, SyncService};
 use crate::sync::transport::{EventSink, SyncTransport, TransportEvent, TransportFactory};
 use degenview_market_core::lock::lock;
 use std::collections::HashSet;
@@ -65,6 +66,24 @@ pub enum SyncAction {
     ResolveRemoteDeletion {
         reupload: bool,
     },
+    /// Sync through iCloud or Cloudflare from now on. Only while sync is off.
+    ChooseService(SyncService),
+    /// The address of the user's Cloudflare sync server and, when one was typed, its token. Only
+    /// while sync is off.
+    SetCloudflare {
+        url: String,
+        token: Option<TypedToken>,
+    },
+}
+
+/// A token as typed on the Sync page, kept out of `Debug` output.
+#[derive(Clone, PartialEq)]
+pub struct TypedToken(pub String);
+
+impl std::fmt::Debug for TypedToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TypedToken(…)")
+    }
 }
 
 /// Something only the user can decide.
@@ -105,6 +124,8 @@ pub struct SyncView {
     pub delete_error: Option<String>,
     /// Something that finished and is worth a line until dismissed.
     pub notice: Option<SyncNotice>,
+    /// Which service sync goes through and what can be chosen; `None` with no sync at all.
+    pub service: Option<ServiceView>,
 }
 
 /// A note shown on the page after something finished.
@@ -143,6 +164,7 @@ impl SyncView {
             deleting: false,
             delete_error: None,
             notice: None,
+            service: None,
         }
     }
 }
@@ -366,14 +388,22 @@ impl SyncHost {
         repaint: Arc<dyn Fn() + Send + Sync>,
         hardware: Arc<dyn Fn() -> Option<String> + Send + Sync>,
     ) -> Self {
+        if let Some(services) = factory.as_ref().and_then(|factory| factory.as_services()) {
+            services.load(&lock(&store));
+        }
         let unavailable = match &factory {
             None => {
                 Some(tr!("iCloud Sync is not included in this build of DegenView.").to_string())
             }
             Some(factory) => factory.environment().err(),
         };
+        let mut view = SyncView::initial(unavailable.clone());
+        view.service = factory
+            .as_ref()
+            .and_then(|factory| factory.as_services())
+            .map(ServiceSwitch::view);
         let shared = Arc::new(Mutex::new(Shared {
-            view: Some(SyncView::initial(unavailable.clone())),
+            view: Some(view),
             ..Default::default()
         }));
         let scripts = Arc::new(Mutex::new(scripts));
@@ -444,7 +474,6 @@ impl SyncHost {
         lock(&self.shared).scripts_changed_at = Some(Instant::now());
     }
 
-    #[cfg_attr(not(test), allow(dead_code))]
     pub fn shutdown(&self) {
         if let Some(mut worker) = lock(&self.worker).take() {
             let _ = worker.tx.send(WorkerMsg::Shutdown);
@@ -642,6 +671,12 @@ impl SyncHost {
                     self.tell(WorkerMsg::Stop);
                 }
             }
+            SyncAction::ChooseService(service) => {
+                self.change_service(|services, store| services.choose(store, service))
+            }
+            SyncAction::SetCloudflare { url, token } => self.change_service(|services, store| {
+                services.set_cloudflare(store, &url, token.as_ref().map(|token| token.0.as_str()))
+            }),
             SyncAction::SyncNow => {
                 self.tell(WorkerMsg::SyncNow);
                 self.note_scripts_changed();
@@ -769,6 +804,54 @@ impl SyncHost {
                 }
             }
         }
+    }
+
+    fn services(&self) -> Option<&ServiceSwitch> {
+        self.factory.as_ref()?.as_services()
+    }
+
+    /// Changes which service sync goes through, or the Cloudflare server it reaches. Only while
+    /// sync is off; the page offers nothing else. When that moves sync somewhere else, the old
+    /// service's account, position and record tags are forgotten (nothing local is removed), so
+    /// turning sync on again asks which account to use and how to combine data, as the first time
+    /// did. The worker is let go: the next start makes a connection to the new service.
+    fn change_service(
+        &self,
+        change: impl FnOnce(&ServiceSwitch, &crate::store::Store) -> Result<bool, String>,
+    ) {
+        let Some(services) = self.services() else {
+            return;
+        };
+        if self.store_enabled() {
+            return;
+        }
+        let store = lock(&self.store);
+        let result = change(services, &store);
+        let moved = *result.as_ref().unwrap_or(&false);
+        if moved {
+            let forgot = account::after_cloud_delete(&store);
+            drop(store);
+            self.guard(
+                |error| {
+                    tr!(
+                        "Could not forget the old sync account: {error}",
+                        error = error
+                    )
+                },
+                forgot,
+            );
+            self.shutdown();
+        } else {
+            drop(store);
+        }
+        let unavailable = services.environment().err();
+        let mut service = services.view();
+        service.problem = result.err();
+        if let Some(view) = lock(&self.shared).view.as_mut() {
+            view.unavailable = unavailable;
+            view.service = Some(service);
+        }
+        self.refresh_view();
     }
 
     fn enable(&self) {

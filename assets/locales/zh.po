@@ -26766,3 +26766,51 @@ msgstr "在你同意之前，不会从 Cloudflare 读取或向其发送任何内
 #: src/ui/settings/window.rs
 msgid "Sync"
 msgstr "同步"
+
+#: src/host/sync/mod.rs
+msgid "Could not forget the old sync account: {error}"
+msgstr "无法移除旧的同步账户：{error}"
+
+#: src/sync/transport/service.rs
+msgid "Enter the server's address, such as https://degenview.example.workers.dev."
+msgstr "输入服务器地址，例如 https://degenview.example.workers.dev。"
+
+#: src/sync/transport/service.rs
+msgid "Enter your Cloudflare sync server's address and token above to sync."
+msgstr "请在上方输入你的 Cloudflare 同步服务器地址和令牌以进行同步。"
+
+#: src/ui/settings/sync.rs
+msgid "Replace token"
+msgstr "替换令牌"
+
+#: src/ui/settings/sync.rs
+msgid "Server address"
+msgstr "服务器地址"
+
+#: src/ui/settings/sync.rs
+msgid "Set for this session by DEGENVIEW_SYNC_URL: {url}"
+msgstr "本次会话由 DEGENVIEW_SYNC_URL 设置：{url}"
+
+#: src/ui/settings/sync.rs
+msgid "Sync with"
+msgstr "同步方式"
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between the Macs signed in to your Apple Account."
+msgstr "在登录你的 Apple 账户的各台 Mac 之间同步。"
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between your Macs, PCs and the web app through your own Cloudflare Worker."
+msgstr "通过你自己的 Cloudflare Worker 在你的 Mac、PC 和网页版之间同步。"
+
+#: src/sync/transport/service.rs
+msgid "This build of DegenView can't sync with iCloud."
+msgstr "此版本的 DegenView 无法与 iCloud 同步。"
+
+#: src/ui/settings/sync.rs
+msgid "Turn sync off to change where it syncs."
+msgstr "关闭同步后才能更改同步位置。"
+
+#: src/ui/settings/sync.rs
+msgid "Your DegenView Worker, such as https://degenview.example.workers.dev."
+msgstr "你的 DegenView Worker，例如 https://degenview.example.workers.dev。"

@@ -81,11 +81,10 @@ impl SettingsSection {
         Self::About,
     ];
 
-    /// The sections this build shows. Sync only exists where it can work.
+    /// The sections this build shows: all of them, as every build can sync (through Cloudflare
+    /// where it has no iCloud).
     pub fn visible() -> impl Iterator<Item = Self> {
-        Self::ALL
-            .into_iter()
-            .filter(|section| *section != Self::Sync || crate::platform::has_sync())
+        Self::ALL.into_iter()
     }
 
     pub fn title(self) -> &'static str {

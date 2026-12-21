@@ -1,16 +1,18 @@
-//! Settings ▸ iCloud Sync: the switch, what is happening, what needs a decision, what syncs.
+//! Settings ▸ Sync: where it syncs (iCloud or the user's Cloudflare Worker), the switch, what is
+//! happening, what needs a decision, what syncs.
 //!
 //! A view over `SyncHost`: it reads a `SyncView` and sends `SyncAction`s, and never talks to
 //! iCloud or the store itself. Anything that moves data between Apple Accounts or discards a
 //! copy of this Mac's data is a button the user presses, with the consequence written next to it.
 
-use crate::host::sync::{SyncAction, SyncHost, SyncNotice, SyncPrompt, SyncView};
+use crate::host::sync::{SyncAction, SyncHost, SyncNotice, SyncPrompt, SyncView, TypedToken};
 use crate::i18n::{tr, tr_n};
 use crate::store::sync::ConflictSummary;
 use crate::sync::engine::account::AccountChoice;
 use crate::sync::engine::core::{PauseReason, Phase};
 use crate::sync::engine::initial::{Counts, JoinMode, JoinSummary};
 use crate::sync::transport::ErrorKind;
+use crate::sync::transport::service::{CloudflareView, SyncService};
 use crate::ui::icons::Icon;
 use crate::ui::kit::loading::LoadingIndicator;
 use crate::ui::kit::{
@@ -207,12 +209,13 @@ pub(in crate::ui) fn setup(
     view: &SyncView,
     now_ms: i64,
 ) -> bool {
+    service(ui, sync, view);
     if let Some(reason) = &view.unavailable {
         kit::notice_card(
             ui,
             Icon::TriangleFill,
             kit::ORANGE,
-            if icloud() {
+            if icloud(view) {
                 tr!("iCloud Sync isn't available")
             } else {
                 tr!("Cloudflare Sync isn't available")
@@ -224,7 +227,7 @@ pub(in crate::ui) fn setup(
     }
     notice(ui, sync, view);
     prompts(ui, sync, view);
-    let (heading, title, description) = if icloud() {
+    let (heading, title, description) = if icloud(view) {
         (
             tr!("iCloud Sync"),
             tr!("Sync DegenView data with iCloud"),
@@ -257,7 +260,7 @@ pub(in crate::ui) fn setup(
         ui.add_space(10.0);
         small(
             ui,
-            if icloud() {
+            if icloud(view) {
                 tr!("Turning sync off keeps all your data here and removes nothing from iCloud.")
             } else {
                 tr!(
@@ -668,10 +671,141 @@ fn status(ui: &mut egui::Ui, sync: &SyncHost, view: &SyncView, now_ms: i64) {
     });
 }
 
-/// Whether sync goes through iCloud. Otherwise it is the web build's Cloudflare D1 Worker
-/// (`platform::has_sync`), and the page names that instead.
-fn icloud() -> bool {
-    crate::platform::has_icloud_sync()
+/// Whether sync goes through iCloud, the service chosen on the page; otherwise it is the user's
+/// Cloudflare Worker, and the page names that instead.
+fn icloud(view: &SyncView) -> bool {
+    view.service
+        .as_ref()
+        .map_or(crate::platform::has_icloud_sync(), |service| {
+            service.chosen == SyncService::ICloud
+        })
+}
+
+/// What is typed into the Cloudflare server form, kept between frames in the window's memory.
+#[derive(Clone, Default)]
+struct CloudflareDraft {
+    url: String,
+    token: String,
+    loaded: bool,
+    autosave: kit::Autosave,
+}
+
+/// Where sync goes: the picker where the build has both services, and the user's own Cloudflare
+/// server when that is the one chosen. Neither can change while sync is on.
+fn service(ui: &mut egui::Ui, sync: &SyncHost, view: &SyncView) {
+    let Some(service) = &view.service else { return };
+    let server = service
+        .cloudflare
+        .as_ref()
+        .filter(|_| service.chosen == SyncService::Cloudflare);
+    if service.offered.len() < 2 && server.is_none() {
+        return;
+    }
+    section(ui, tr!("Sync with"), None, |ui| {
+        card(ui, |ui| {
+            ui.add_enabled_ui(!view.enabled, |ui| {
+                if service.offered.len() > 1 {
+                    let options = [
+                        (SyncService::ICloud, "iCloud"),
+                        (SyncService::Cloudflare, "Cloudflare"),
+                    ];
+                    let mut chosen = service.chosen;
+                    kit::segmented(ui, egui::Id::unique("sync-service"), &options, &mut chosen);
+                    if chosen != service.chosen {
+                        sync.act(SyncAction::ChooseService(chosen));
+                    }
+                    small(
+                        ui,
+                        match chosen {
+                            SyncService::ICloud => {
+                                tr!("Syncs between the Macs signed in to your Apple Account.")
+                            }
+                            SyncService::Cloudflare => tr!(
+                                "Syncs between your Macs, PCs and the web app through your own Cloudflare Worker."
+                            ),
+                        },
+                    );
+                }
+                if let Some(server) = server {
+                    cloudflare_server(ui, sync, server);
+                }
+            });
+            if view.enabled {
+                small(ui, tr!("Turn sync off to change where it syncs."));
+            }
+            if let Some(problem) = &service.problem {
+                status_message(ui, problem, true);
+            }
+        });
+    });
+    ui.add_space(10.0);
+}
+
+/// The address and token of the user's Cloudflare Worker. They save as typed; the token goes to
+/// the secure storage and the field empties once it is saved.
+fn cloudflare_server(ui: &mut egui::Ui, sync: &SyncHost, server: &CloudflareView) {
+    if server.from_environment {
+        small(
+            ui,
+            &tr!(
+                "Set for this session by DEGENVIEW_SYNC_URL: {url}",
+                url = server.url
+            ),
+        );
+        return;
+    }
+    let id = egui::Id::unique("sync-cloudflare-draft");
+    let mut draft: CloudflareDraft = ui.data(|data| data.get_temp(id)).unwrap_or_default();
+    if !draft.loaded {
+        draft.url = server.url.clone();
+        draft.loaded = true;
+    }
+    let url = ui
+        .vertical(|ui| {
+            kit::field(
+                ui,
+                "sync-cloudflare-url",
+                tr!("Server address"),
+                Some(tr!(
+                    "Your DegenView Worker, such as https://degenview.example.workers.dev."
+                )),
+                "https://",
+                &mut draft.url,
+                false,
+            )
+        })
+        .inner;
+    draft.autosave.watch(&url, false);
+    let (title, hint) = if server.token_saved {
+        (
+            tr!("Replace token"),
+            crate::platform::credential_saved_hint(),
+        )
+    } else {
+        (tr!("Token"), crate::platform::credential_stored_hint())
+    };
+    let token = ui
+        .vertical(|ui| {
+            kit::field(
+                ui,
+                "sync-cloudflare-token",
+                title,
+                Some(hint),
+                "RELAY_TOKEN",
+                &mut draft.token,
+                true,
+            )
+        })
+        .inner;
+    draft.autosave.watch(&token, true);
+    if draft.autosave.due(ui.ctx()) {
+        let token = std::mem::take(&mut draft.token);
+        sync.act(SyncAction::SetCloudflare {
+            url: draft.url.clone(),
+            token: (!token.trim().is_empty()).then_some(TypedToken(token)),
+        });
+    }
+    ui.data_mut(|data| data.insert_temp(id, draft));
 }
 
 /// Decisions that must not be missed sit at the top of the page.
@@ -683,12 +817,12 @@ fn prompts(ui: &mut egui::Ui, sync: &SyncHost, view: &SyncView) {
                 ui,
                 Icon::PersonCircle,
                 kit::ACCENT,
-                if icloud() {
+                if icloud(view) {
                     tr!("Use the Apple Account signed in on this Mac?")
                 } else {
                     tr!("Use your Cloudflare sync server?")
                 },
-                Some(if icloud() {
+                Some(if icloud(view) {
                     tr!(
                         "Nothing is read from or sent to iCloud until you agree. You will choose how to combine data next."
                     )

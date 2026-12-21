@@ -6,6 +6,7 @@ pub mod d1;
 #[cfg(test)]
 pub mod mock;
 pub mod native;
+pub mod service;
 
 use super::record::{RecordName, SyncRecord};
 use std::sync::Arc;
@@ -239,6 +240,11 @@ pub trait TransportFactory: Send + Sync {
     /// `Production` or `Development`, or why iCloud cannot work in this build as signed.
     fn environment(&self) -> Result<String, String>;
     fn create(&self, events: EventSink) -> Box<dyn SyncTransport + Send>;
+    /// The switch between iCloud and Cloudflare, when this factory is it (`service`), so the Sync
+    /// page can offer the choice.
+    fn as_services(&self) -> Option<&service::ServiceSwitch> {
+        None
+    }
 }
 
 #[cfg(test)]

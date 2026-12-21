@@ -5496,6 +5496,10 @@ msgstr ""
 msgid "Could not finish deleting iCloud data: {error}"
 msgstr ""
 
+#: src/host/sync/mod.rs
+msgid "Could not forget the old sync account: {error}"
+msgstr ""
+
 #: src/service/update/install/mod.rs
 msgid "Could not install the new app: {error}"
 msgstr ""
@@ -8046,6 +8050,11 @@ msgstr ""
 msgid "Enter the secret."
 msgstr ""
 
+#: src/sync/transport/service.rs
+msgid ""
+"Enter the server's address, such as https://degenview.example.workers.dev."
+msgstr ""
+
 #: src/ui/settings/ai.rs
 msgid "Enter the server's base URL above to see its models."
 msgstr ""
@@ -8060,6 +8069,10 @@ msgstr ""
 
 #: src/ui/settings/ai.rs
 msgid "Enter your API key above to see the models you can use."
+msgstr ""
+
+#: src/sync/transport/service.rs
+msgid "Enter your Cloudflare sync server's address and token above to sync."
 msgstr ""
 
 #: src/ui/doji/transcript.rs
@@ -17094,6 +17107,10 @@ msgstr ""
 msgid "Replace password"
 msgstr ""
 
+#: src/ui/settings/sync.rs
+msgid "Replace token"
+msgstr ""
+
 #: src/ui/chart/symbol_picker/footer.rs
 #: src/ui/chart/symbol_picker/list.rs
 msgid "Replace {market}"
@@ -18656,6 +18673,10 @@ msgstr ""
 msgid "Server Base URL"
 msgstr ""
 
+#: src/ui/settings/sync.rs
+msgid "Server address"
+msgstr ""
+
 #: src/mcp/mod.rs
 msgid "Server stopped"
 msgstr ""
@@ -18688,6 +18709,10 @@ msgstr ""
 
 #: src/model/alert/draft/mod.rs
 msgid "Set a level to create the alert."
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid "Set for this session by DEGENVIEW_SYNC_URL: {url}"
 msgstr ""
 
 #: src/workspace/pine/setup/mod.rs
@@ -20191,12 +20216,26 @@ msgstr ""
 msgid "Sync what"
 msgstr ""
 
+#: src/ui/settings/sync.rs
+msgid "Sync with"
+msgstr ""
+
 #: src/ui/workspace/link_charts.rs
 msgid "Sync zoom level"
 msgstr ""
 
 #: src/ui/settings/sync.rs
 msgid "Syncing…"
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid "Syncs between the Macs signed in to your Apple Account."
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid ""
+"Syncs between your Macs, PCs and the web app through your own Cloudflare "
+"Worker."
 msgstr ""
 
 #: src/ui/settings/pine_studio/theme_editor/mod.rs
@@ -22169,6 +22208,10 @@ msgstr ""
 msgid "This build has an unrecognised iCloud environment."
 msgstr ""
 
+#: src/sync/transport/service.rs
+msgid "This build of DegenView can't sync with iCloud."
+msgstr ""
+
 #: src/ui/paper/account_sheet.rs
 msgid "This can't be undone"
 msgstr ""
@@ -22741,6 +22784,7 @@ msgid "Toggle Comment"
 msgstr ""
 
 #: src/ui/settings/data_sources/dxfeed.rs
+#: src/ui/settings/sync.rs
 msgid "Token"
 msgstr ""
 
@@ -23108,6 +23152,10 @@ msgstr ""
 
 #: src/ui/chart/settings/scripts/rows.rs
 msgid "Turn on {name}"
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid "Turn sync off to change where it syncs."
 msgstr ""
 
 #: src/ui/drawing/properties/fib_pages.rs
@@ -24804,6 +24852,10 @@ msgstr ""
 msgid "Your Alpaca plan does not include this data"
 msgstr ""
 
+#: src/ui/settings/sync.rs
+msgid "Your DegenView Worker, such as https://degenview.example.workers.dev."
+msgstr ""
+
 #: src/pine_studio/library/unsaved.rs
 msgid "Your changes will be lost if you close this tab without saving."
 msgstr ""
@@ -25139,6 +25191,7 @@ msgid "hit #{n}"
 msgstr ""
 
 #: src/ui/settings/sync.rs
+#: src/ui/setup/words.rs
 msgid "iCloud Sync"
 msgstr ""
 
