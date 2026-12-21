@@ -108,7 +108,8 @@ impl SettingsSection {
             Self::Network => tr!("Network"),
             Self::Storage => tr!("Storage"),
             Self::Mcp => tr!("MCP Server"),
-            Self::Sync => tr!("iCloud Sync"),
+            // One page whichever service syncs; the page itself names it (iCloud or Cloudflare).
+            Self::Sync => tr!("Sync"),
             Self::About => tr!("About"),
         }
     }
@@ -751,9 +752,15 @@ pub fn show(
             page_shell(
                 &mut page,
                 section,
-                tr!(
-                    "Keep your watchlists, layouts, drawings, templates, scripts, portfolios and paper trading the same on every Mac."
-                ),
+                if crate::platform::has_icloud_sync() {
+                    tr!(
+                        "Keep your watchlists, layouts, drawings, templates, scripts, portfolios and paper trading the same on every Mac."
+                    )
+                } else {
+                    tr!(
+                        "Keep your watchlists, layouts, drawings, templates, scripts, portfolios and paper trading the same in the desktop and web apps."
+                    )
+                },
                 |ui| crate::ui::settings::sync::body(ui, input.sync, input.now_ms),
             );
         }

@@ -212,7 +212,11 @@ pub(in crate::ui) fn setup(
             ui,
             Icon::TriangleFill,
             kit::ORANGE,
-            tr!("iCloud Sync isn't available"),
+            if icloud() {
+                tr!("iCloud Sync isn't available")
+            } else {
+                tr!("Cloudflare Sync isn't available")
+            },
             Some(reason),
             None,
         );
@@ -220,31 +224,46 @@ pub(in crate::ui) fn setup(
     }
     notice(ui, sync, view);
     prompts(ui, sync, view);
-    section(ui, tr!("iCloud Sync"), None, |ui| {
-        card::card(
-            ui,
-            Icon::Cycle,
+    let (heading, title, description) = if icloud() {
+        (
+            tr!("iCloud Sync"),
             tr!("Sync DegenView data with iCloud"),
-            Some(tr!(
+            tr!(
                 "Keeps your watchlists, layouts, drawings, templates, scripts, portfolios and paper-trading accounts the same on every Mac signed in to your Apple Account. Everything also stays on this Mac."
-            )),
-            |ui| {
-                let mut on = view.enabled;
-                if card::switch(ui, &mut on) {
-                    sync.act(if on {
-                        SyncAction::Enable
-                    } else {
-                        SyncAction::Disable
-                    });
-                }
-            },
-        );
+            ),
+        )
+    } else {
+        (
+            tr!("Cloudflare Sync"),
+            tr!("Sync DegenView data with Cloudflare"),
+            tr!(
+                "Keeps your watchlists, layouts, drawings, templates, scripts, portfolios and paper-trading accounts the same in the desktop and web apps, through your own Cloudflare database. Everything also stays on this computer."
+            ),
+        )
+    };
+    section(ui, heading, None, |ui| {
+        card::card(ui, Icon::Cycle, title, Some(description), |ui| {
+            let mut on = view.enabled;
+            if card::switch(ui, &mut on) {
+                sync.act(if on {
+                    SyncAction::Enable
+                } else {
+                    SyncAction::Disable
+                });
+            }
+        });
     });
     if !view.enabled {
         ui.add_space(10.0);
         small(
             ui,
-            tr!("Turning sync off keeps all your data here and removes nothing from iCloud."),
+            if icloud() {
+                tr!("Turning sync off keeps all your data here and removes nothing from iCloud.")
+            } else {
+                tr!(
+                    "Turning sync off keeps all your data here and removes nothing from Cloudflare."
+                )
+            },
         );
         return false;
     }
@@ -649,6 +668,12 @@ fn status(ui: &mut egui::Ui, sync: &SyncHost, view: &SyncView, now_ms: i64) {
     });
 }
 
+/// Whether sync goes through iCloud. Otherwise it is the web build's Cloudflare D1 Worker
+/// (`platform::has_sync`), and the page names that instead.
+fn icloud() -> bool {
+    crate::platform::has_icloud_sync()
+}
+
 /// Decisions that must not be missed sit at the top of the page.
 fn prompts(ui: &mut egui::Ui, sync: &SyncHost, view: &SyncView) {
     let Some(prompt) = &view.prompt else { return };
@@ -658,10 +683,20 @@ fn prompts(ui: &mut egui::Ui, sync: &SyncHost, view: &SyncView) {
                 ui,
                 Icon::PersonCircle,
                 kit::ACCENT,
-                tr!("Use the Apple Account signed in on this Mac?"),
-                Some(tr!(
-                    "Nothing is read from or sent to iCloud until you agree. You will choose how to combine data next."
-                )),
+                if icloud() {
+                    tr!("Use the Apple Account signed in on this Mac?")
+                } else {
+                    tr!("Use your Cloudflare sync server?")
+                },
+                Some(if icloud() {
+                    tr!(
+                        "Nothing is read from or sent to iCloud until you agree. You will choose how to combine data next."
+                    )
+                } else {
+                    tr!(
+                        "Nothing is read from or sent to Cloudflare until you agree. You will choose how to combine data next."
+                    )
+                }),
                 None,
             );
             ui.add_space(8.0);

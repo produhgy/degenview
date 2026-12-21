@@ -27021,3 +27021,39 @@ msgstr "Melde dich im Browser bei Bitpanda an und öffne in den Kontoeinstellung
 
 msgid "Switch to the Fusion tab. A key made for the Bitpanda Public API does not work here."
 msgstr "Wechsle zum Tab „Fusion“. Ein Schlüssel für die Bitpanda Public API funktioniert hier nicht."
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare Sync"
+msgstr "Cloudflare-Synchronisation"
+
+#: src/ui/settings/window.rs
+msgid "Keep your watchlists, layouts, drawings, templates, scripts, portfolios and paper trading the same in the desktop and web apps."
+msgstr "Halte deine Watchlists, Layouts, Zeichnungen, Vorlagen, Skripte, Portfolios und dein Paper-Trading in der Desktop- und der Web-App gleich."
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare Sync isn't available"
+msgstr "Cloudflare-Synchronisation ist nicht verfügbar"
+
+#: src/ui/settings/sync.rs
+msgid "Sync DegenView data with Cloudflare"
+msgstr "DegenView-Daten mit Cloudflare synchronisieren"
+
+#: src/ui/settings/sync.rs
+msgid "Keeps your watchlists, layouts, drawings, templates, scripts, portfolios and paper-trading accounts the same in the desktop and web apps, through your own Cloudflare database. Everything also stays on this computer."
+msgstr "Hält deine Watchlists, Layouts, Zeichnungen, Vorlagen, Skripte, Portfolios und Paper-Trading-Konten über deine eigene Cloudflare-Datenbank in der Desktop- und der Web-App gleich. Alles bleibt auch auf diesem Computer."
+
+#: src/ui/settings/sync.rs
+msgid "Turning sync off keeps all your data here and removes nothing from Cloudflare."
+msgstr "Wenn du die Synchronisation ausschaltest, bleiben alle Daten hier erhalten, und aus Cloudflare wird nichts entfernt."
+
+#: src/ui/settings/sync.rs
+msgid "Use your Cloudflare sync server?"
+msgstr "Deinen Cloudflare-Synchronisationsserver verwenden?"
+
+#: src/ui/settings/sync.rs
+msgid "Nothing is read from or sent to Cloudflare until you agree. You will choose how to combine data next."
+msgstr "Bis du zustimmst, wird nichts aus Cloudflare gelesen oder dorthin gesendet. Danach wählst du, wie die Daten zusammengeführt werden."
+
+#: src/ui/settings/window.rs
+msgid "Sync"
+msgstr "Synchronisation"

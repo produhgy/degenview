@@ -4698,6 +4698,14 @@ msgstr ""
 msgid "Closes the short and opens an equal long at market."
 msgstr ""
 
+#: src/ui/settings/sync.rs
+msgid "Cloudflare Sync"
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare Sync isn't available"
+msgstr ""
+
 #: src/model/drawings/style.rs
 msgid "Clover"
 msgstr ""
@@ -10758,6 +10766,12 @@ msgstr ""
 #: src/ui/settings/window.rs
 msgid ""
 "Keep your watchlists, layouts, drawings, templates, scripts, portfolios and "
+"paper trading the same in the desktop and web apps."
+msgstr ""
+
+#: src/ui/settings/window.rs
+msgid ""
+"Keep your watchlists, layouts, drawings, templates, scripts, portfolios and "
 "paper trading the same on every Mac."
 msgstr ""
 
@@ -10783,6 +10797,13 @@ msgstr ""
 
 #: src/pine_studio/library/disk_banner.rs
 msgid "Keeps what you typed. Saving will overwrite the file."
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid ""
+"Keeps your watchlists, layouts, drawings, templates, scripts, portfolios and "
+"paper-trading accounts the same in the desktop and web apps, through your own "
+"Cloudflare database. Everything also stays on this computer."
 msgstr ""
 
 #: src/ui/settings/sync.rs
@@ -13829,6 +13850,12 @@ msgstr ""
 
 #: src/ui/drawing/content/sheet.rs
 msgid "Nothing is contacted: the card shows what the link says."
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid ""
+"Nothing is read from or sent to Cloudflare until you agree. You will choose "
+"how to combine data next."
 msgstr ""
 
 #: src/ui/settings/sync.rs
@@ -20110,6 +20137,14 @@ msgstr ""
 msgid "Symbols"
 msgstr ""
 
+#: src/ui/settings/window.rs
+msgid "Sync"
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid "Sync DegenView data with Cloudflare"
+msgstr ""
+
 #: src/ui/settings/sync.rs
 msgid "Sync DegenView data with iCloud"
 msgstr ""
@@ -23105,6 +23140,11 @@ msgstr ""
 
 #: src/ui/settings/sync.rs
 msgid ""
+"Turning sync off keeps all your data here and removes nothing from Cloudflare."
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid ""
 "Turning sync off keeps all your data here and removes nothing from iCloud."
 msgstr ""
 
@@ -23648,6 +23688,10 @@ msgstr ""
 
 #: src/ui/settings/pine_studio/mod.rs
 msgid "Use the editor's own size"
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid "Use your Cloudflare sync server?"
 msgstr ""
 
 #: src/ui/settings/provider_card.rs
@@ -25095,7 +25139,6 @@ msgid "hit #{n}"
 msgstr ""
 
 #: src/ui/settings/sync.rs
-#: src/ui/settings/window.rs
 msgid "iCloud Sync"
 msgstr ""
 
@@ -25360,6 +25403,7 @@ msgid "received {when}"
 msgstr ""
 
 #: src/service/net/http.rs
+#: src/service/net/http_web.rs
 #: src/service/provider_message.rs
 msgid "response exceeds {limit} bytes"
 msgstr ""

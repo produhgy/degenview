@@ -27057,3 +27057,39 @@ msgstr "वेब ब्राउज़र में Bitpanda में सा�
 
 msgid "Switch to the Fusion tab. A key made for the Bitpanda Public API does not work here."
 msgstr "Fusion टैब पर जाएँ। Bitpanda Public API की कुंजी यहाँ काम नहीं करती।"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare Sync"
+msgstr "Cloudflare सिंक"
+
+#: src/ui/settings/window.rs
+msgid "Keep your watchlists, layouts, drawings, templates, scripts, portfolios and paper trading the same in the desktop and web apps."
+msgstr "डेस्कटॉप और वेब ऐप में अपनी वॉचलिस्ट, लेआउट, ड्रॉइंग, टेम्पलेट, स्क्रिप्ट, पोर्टफ़ोलियो और पेपर ट्रेडिंग एक जैसी रखें।"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare Sync isn't available"
+msgstr "Cloudflare सिंक उपलब्ध नहीं है"
+
+#: src/ui/settings/sync.rs
+msgid "Sync DegenView data with Cloudflare"
+msgstr "DegenView डेटा Cloudflare से सिंक करें"
+
+#: src/ui/settings/sync.rs
+msgid "Keeps your watchlists, layouts, drawings, templates, scripts, portfolios and paper-trading accounts the same in the desktop and web apps, through your own Cloudflare database. Everything also stays on this computer."
+msgstr "आपके अपने Cloudflare डेटाबेस के ज़रिए डेस्कटॉप और वेब ऐप में आपकी वॉचलिस्ट, लेआउट, ड्रॉइंग, टेम्पलेट, स्क्रिप्ट, पोर्टफ़ोलियो और पेपर ट्रेडिंग खाते एक जैसे रखता है। सब कुछ इस कंप्यूटर पर भी रहता है।"
+
+#: src/ui/settings/sync.rs
+msgid "Turning sync off keeps all your data here and removes nothing from Cloudflare."
+msgstr "सिंक बंद करने पर आपका सारा डेटा यहीं रहता है और Cloudflare से कुछ नहीं हटता।"
+
+#: src/ui/settings/sync.rs
+msgid "Use your Cloudflare sync server?"
+msgstr "अपना Cloudflare सिंक सर्वर इस्तेमाल करें?"
+
+#: src/ui/settings/sync.rs
+msgid "Nothing is read from or sent to Cloudflare until you agree. You will choose how to combine data next."
+msgstr "आपकी सहमति के बिना Cloudflare से कुछ पढ़ा या उसमें भेजा नहीं जाता। अगले चरण में आप चुनेंगे कि डेटा कैसे मिलाया जाए।"
+
+#: src/ui/settings/window.rs
+msgid "Sync"
+msgstr "सिंक"

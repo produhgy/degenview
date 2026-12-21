@@ -26730,3 +26730,39 @@ msgstr "在网页浏览器中登录 Bitpanda，在账户设置中打开 API 密�
 
 msgid "Switch to the Fusion tab. A key made for the Bitpanda Public API does not work here."
 msgstr "切换到 Fusion 标签页。Bitpanda Public API 的密钥在这里无法使用。"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare Sync"
+msgstr "Cloudflare 同步"
+
+#: src/ui/settings/window.rs
+msgid "Keep your watchlists, layouts, drawings, templates, scripts, portfolios and paper trading the same in the desktop and web apps."
+msgstr "让桌面版和网页版中的自选列表、布局、绘图、模板、脚本、投资组合和模拟交易保持一致。"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare Sync isn't available"
+msgstr "Cloudflare 同步不可用"
+
+#: src/ui/settings/sync.rs
+msgid "Sync DegenView data with Cloudflare"
+msgstr "通过 Cloudflare 同步 DegenView 数据"
+
+#: src/ui/settings/sync.rs
+msgid "Keeps your watchlists, layouts, drawings, templates, scripts, portfolios and paper-trading accounts the same in the desktop and web apps, through your own Cloudflare database. Everything also stays on this computer."
+msgstr "通过你自己的 Cloudflare 数据库，让桌面版和网页版中的自选列表、布局、绘图、模板、脚本、投资组合和模拟交易账户保持一致。所有内容同时保留在这台电脑上。"
+
+#: src/ui/settings/sync.rs
+msgid "Turning sync off keeps all your data here and removes nothing from Cloudflare."
+msgstr "关闭同步会把所有数据保留在本机，也不会从 Cloudflare 移除任何内容。"
+
+#: src/ui/settings/sync.rs
+msgid "Use your Cloudflare sync server?"
+msgstr "使用你的 Cloudflare 同步服务器？"
+
+#: src/ui/settings/sync.rs
+msgid "Nothing is read from or sent to Cloudflare until you agree. You will choose how to combine data next."
+msgstr "在你同意之前，不会从 Cloudflare 读取或向其发送任何内容。接下来你将选择如何合并数据。"
+
+#: src/ui/settings/window.rs
+msgid "Sync"
+msgstr "同步"
