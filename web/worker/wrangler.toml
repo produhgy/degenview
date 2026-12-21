@@ -22,9 +22,9 @@ workers_dev = true
 preview_urls = false
 
 # .wasm files over the 25 MiB static-file limit, served from R2 at the same path (src/large-assets.ts).
-# [[r2_buckets]]
-# binding = "LARGE_ASSETS"
-# bucket_name = "degenview-web-assets"
+[[r2_buckets]]
+binding = "LARGE_ASSETS"
+bucket_name = "degenview-web-assets"
 
 [vars]
 # Cloudflare Access (phase 2): the team domain (https://<team>.cloudflareaccess.com) and the

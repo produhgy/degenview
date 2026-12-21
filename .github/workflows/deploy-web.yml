@@ -52,10 +52,10 @@ jobs:
       # upload it to R2 under the same path and drop it from web/dist; the
       # Worker serves it from there (web/worker/src/large-assets.ts) with the
       # same headers. Uploaded before deploy, so new HTML never points at a
-      # missing file. Without the LARGE_ASSETS_BUCKET variable, fail instead.
+      # missing file. The LARGE_ASSETS_BUCKET variable overrides the bucket name.
       - name: Move files over 25 MiB to R2
         env:
-          BUCKET: ${{ vars.LARGE_ASSETS_BUCKET }}
+          BUCKET: ${{ vars.LARGE_ASSETS_BUCKET || 'degenview-web-assets' }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         working-directory: web/worker
