@@ -61,6 +61,24 @@ export const VENUE_HOSTS: readonly string[] = [
   "ws.okx.com",
 ];
 
+// Services the app talks to beside market data: the AI assistant's model providers, chart
+// snapshot hosting, link previews of posts. Webhook targets are the user's own: add them to
+// EXTRA_HOSTS.
+export const SERVICE_HOSTS: readonly string[] = [
+  "api.openai.com",
+  "api.anthropic.com",
+  "openrouter.ai",
+  "api.x.ai",
+  "api.mistral.ai",
+  "api.groq.com",
+  "api.deepseek.com",
+  "generativelanguage.googleapis.com",
+  "opencode.ai",
+  "api.imgbb.com",
+  "publish.x.com",
+  "cdn.syndication.twimg.com",
+];
+
 // Hosts asked only for images (logos, icons, flags, market artwork), with `binary: true`, and only an
 // answer whose Content-Type is an image is handed back. The page is cross-origin isolated (COEP), so
 // it loads no image from another origin itself.
@@ -72,6 +90,8 @@ export const IMAGE_HOSTS: readonly string[] = [
   "s2.coinmarketcap.com",
   "polymarket-upload.s3.us-east-2.amazonaws.com",
   "kalshi-public-docs.s3.amazonaws.com",
+  "i.ibb.co",
+  "pbs.twimg.com",
 ];
 
 function listed(host: string, entries: Iterable<string>): boolean {
@@ -85,7 +105,12 @@ function listed(host: string, entries: Iterable<string>): boolean {
 }
 
 export function isAllowedHost(host: string, extra = "", image = false): boolean {
-  return listed(host, VENUE_HOSTS) || listed(host, extra.split(",")) || (image && listed(host, IMAGE_HOSTS));
+  return (
+    listed(host, VENUE_HOSTS) ||
+    listed(host, SERVICE_HOSTS) ||
+    listed(host, extra.split(",")) ||
+    (image && listed(host, IMAGE_HOSTS))
+  );
 }
 
 /** The URL if it is one the relay may ask: https or wss, on an allowed host, default port or 443/9443. */

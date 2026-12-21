@@ -181,6 +181,17 @@ describe("POST /relay/http", () => {
     expect(((await refused.json()) as { error: string }).error).toBe("not_an_image");
   });
 
+  it("sends a byte body given as base64, and allows a PUT", async () => {
+    const venue = upstream([new Response("{}", { headers: { "Content-Type": "application/json" } })]);
+    await route(
+      envelope({ method: "PUT", url: "https://api.imgbb.com/1/upload", body_base64: "/9g=", binary: true }),
+      env,
+      venue.fetch,
+    );
+    expect(venue.calls[0]!.init.method).toBe("PUT");
+    expect(Array.from(venue.calls[0]!.init.body as Uint8Array)).toEqual([0xff, 0xd8]);
+  });
+
   it("POSTs a JSON body", async () => {
     const venue = upstream([new Response("{}")]);
     await route(

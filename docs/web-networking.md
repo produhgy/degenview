@@ -110,6 +110,20 @@ only asks hosts on its list (`web/worker/src/hosts.ts`, plus `EXTRA_HOSTS`), and
 is checked again, so it isn't an open proxy. Image-only hosts answer only binary requests whose
 answer is `image/*`.
 
+## ureq's agents
+
+Code that builds its own `ureq` agent (`service::net::agent`: the AI assistant's model calls,
+webhooks, snapshot uploads, link previews, Alpaca sign-in, custom web sources) keeps working on
+wasm. There, `agent.rs` gives each agent a connector whose "connection" is the relay
+(`service/net/relay_transport.rs`). ureq writes its HTTP/1.1 request as it would to a socket. The
+transport reads that request back (`degenview_net_web::h1`), sends it as one envelope (with the
+body as `body_base64`, and `binary` for the answer), and hands ureq the answer as HTTP/1.1 bytes,
+framed by length, with `Connection: close`. Nothing is looked up locally. The one loss is
+streaming: a streamed answer arrives whole. The relay allows these services' hosts
+(`SERVICE_HOSTS` in `web/worker/src/hosts.ts`). Webhook targets are the user's own and go in
+`EXTRA_HOSTS`. A Worker's raw TCP (`connect()`) was not an option: it can't reach hosts behind
+Cloudflare, which most of these are.
+
 ## Native only
 
 Proxy settings, DNS over HTTPS, the Russian-root TLS agent, `multipart`, and raw `ws::connect`,
@@ -121,8 +135,8 @@ updater, the alert runtime's and broker's proxy use, and the network settings sc
 ## Running
 
 ```sh
-cargo test -p degenview-net-web                                   # 33 tests, natively
+cargo test -p degenview-net-web                                   # 38 tests, natively
 cargo clippy -p degenview-net-web --target wasm32-unknown-unknown
-cd web/worker && npm install && npm test                          # 21 tests
+cd web/worker && npm install && npm test                          # 22 tests
 npx wrangler dev                                                  # put RELAY_TOKEN in .dev.vars
 ```

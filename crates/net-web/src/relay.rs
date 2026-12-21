@@ -102,6 +102,9 @@ pub struct Envelope<'a> {
     pub headers: Vec<(&'a str, &'a str)>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<&'a str>,
+    /// A body that is not text (an image upload), as base64; in place of `body`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub body_base64: Option<String>,
     /// The most the venue's body may hold; the relay stops reading past it.
     pub max_body_bytes: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -202,6 +205,25 @@ pub fn read_reply(relay_status: u16, text: &str) -> Result<Answered, Error> {
     }
 }
 
+/// Standard base64 with padding, as the relay's `atob` reads it.
+pub fn encode_base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (u32::from(chunk[0]) << 16)
+            | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*chunk.get(2).unwrap_or(&0));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
 /// Standard base64 (with or without padding), as the relay's `btoa` writes it.
 pub fn decode_base64(text: &str) -> Option<Vec<u8>> {
     fn value(byte: u8) -> Option<u32> {
@@ -297,6 +319,7 @@ mod tests {
             url: "https://api.binance.com/api/v3/time",
             headers: vec![("Cookie", "A=1")],
             body: None,
+            body_base64: None,
             max_body_bytes: 10,
             token: None,
             binary: false,
@@ -316,6 +339,10 @@ mod tests {
         assert_eq!(decode_base64("iVBORw0KGgo").unwrap(), b"\x89PNG\r\n\x1a\n");
         assert_eq!(decode_base64("Z"), None);
         assert_eq!(decode_base64("Zm9v!"), None);
+        for sample in [&b""[..], b"f", b"fo", b"foo", b"foob", &[0, 255, 128, 7, 9]] {
+            assert_eq!(decode_base64(&encode_base64(sample)).unwrap(), sample);
+        }
+        assert_eq!(encode_base64(b"fo"), "Zm8=");
         let reply = read_reply(200, r#"{"status":200,"body_base64":"/9j/"}"#).unwrap();
         assert_eq!(reply.bytes.unwrap(), [0xff, 0xd8, 0xff]);
     }

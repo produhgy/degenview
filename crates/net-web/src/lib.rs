@@ -27,6 +27,7 @@ extern crate degenview_web_std as std;
 pub mod ask;
 pub mod credentials;
 pub mod feed;
+pub mod h1;
 pub mod http;
 mod pace;
 pub mod relay;
