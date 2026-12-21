@@ -1,0 +1,52 @@
+name: Windows desktop (D1 sync)
+
+# A Windows build of this fork for importing from the TradingView desktop app: its Settings ▸ Sync
+# uses the web build's D1 database (src/main.rs d1_sync) when DEGENVIEW_SYNC_URL and
+# DEGENVIEW_SYNC_TOKEN are set, so imported layouts, drawings and watchlists reach the browser.
+# Unsigned, unpackaged; an artifact, not a release.
+on:
+  push:
+    branches: [web/main]
+    paths-ignore:
+      - "web/**"
+      - "deploy/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # Keep in step with release.yml.
+  RUST_TOOLCHAIN: "1.100.0"
+
+concurrency:
+  group: windows-sync-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: windows-sync
+
+      - name: Build
+        shell: bash
+        run: cargo build --release --locked --bin degenview
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: DegenView-windows-x64-d1-sync
+          path: target/release/degenview.exe
+          retention-days: 30
