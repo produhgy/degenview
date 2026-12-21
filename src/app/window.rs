@@ -63,6 +63,12 @@ pub(super) fn set_window_title(ctx: &egui::Context, title: String) {
     let unchanged = ctx.data(|data| data.get_temp::<String>(remembered).as_ref() == Some(&title));
     if !unchanged {
         ctx.data_mut(|data| data.insert_temp(remembered, title.clone()));
+        // The browser's tab shows the page's title.
+        #[cfg(target_arch = "wasm32")]
+        if let Some(document) = web_sys::window().and_then(|window| window.document()) {
+            document.set_title(&format!("{title} · DegenView"));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         ctx.send_viewport_cmd(egui::ViewportCommand::Title(title));
     }
 }
@@ -520,7 +526,7 @@ impl DegenViewApp {
                 .with_inner_size([420.0, 640.0])
                 .with_min_inner_size(crate::ui::doji::MIN_WINDOW),
         );
-        ctx.show_viewport_deferred(doji_viewport_id(), builder, move |ui, _class| {
+        crate::ui::window::secondary::show(ctx, doji_viewport_id(), builder, move |ui, _class| {
             if ui.input(|input| input.viewport().close_requested()) {
                 doji.close();
                 ui.ctx().request_repaint_of(egui::ViewportId::ROOT);
@@ -563,7 +569,7 @@ impl DegenViewApp {
                 .with_inner_size(window::WINDOW_SIZE)
                 .with_min_inner_size(window::MIN_SIZE),
         );
-        ctx.show_viewport_deferred(settings_viewport_id(), builder, move |ui, _class| {
+        crate::ui::window::secondary::show(ctx, settings_viewport_id(), builder, move |ui, _class| {
             if ui.input(|input| input.viewport().close_requested()) {
                 if let Ok(mut host) = host.lock() {
                     host.set_open(false);

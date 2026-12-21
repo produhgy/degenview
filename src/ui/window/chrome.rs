@@ -145,9 +145,9 @@ pub const fn leading_inset(fullscreen: bool) -> f32 {
     }
 }
 
-/// Strip room kept free on the right, for the drawn window buttons.
+/// Strip room kept free on the right, for the drawn window buttons. A browser tab has none.
 pub const fn trailing_inset() -> f32 {
-    if cfg!(target_os = "macos") {
+    if cfg!(any(target_os = "macos", target_arch = "wasm32")) {
         0.0
     } else {
         CONTROL_WIDTH * CONTROL_COUNT
@@ -157,13 +157,17 @@ pub const fn trailing_inset() -> f32 {
 /// Whether this window draws its own resize borders: every window [`apply`] leaves without
 /// decorations. macOS keeps its native frame.
 pub const fn resizes_itself() -> bool {
-    cfg!(not(target_os = "macos"))
+    cfg!(not(any(target_os = "macos", target_arch = "wasm32")))
 }
 
 /// Makes `rect` work as the window's title bar: a drag moves the window and a double-click
 /// maximizes or restores it. Call it before the widgets inside are added, so they take the
 /// pointer where they are.
 pub fn title_bar(ui: &Ui, rect: Rect, id: Id) {
+    // The page fills the browser tab: nothing to move or maximize.
+    if cfg!(target_arch = "wasm32") {
+        return;
+    }
     let response = ui.interact(rect, id, Sense::click_and_drag());
     if response.drag_started_by(egui::PointerButton::Primary) {
         start_window_drag(ui.ctx(), ui.ctx().viewport_id());

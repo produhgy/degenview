@@ -122,13 +122,13 @@ pub(super) fn sync_viewport(ctx: &egui::Context, env: AlertsWindowEnv) {
     );
     let editor = script_editor_window(ctx, &env.window);
     let for_editor = env.clone();
-    ctx.show_viewport_deferred(alerts_viewport_id(), builder, move |ui, _class| {
+    crate::ui::window::secondary::show(ctx, alerts_viewport_id(), builder, move |ui, _class| {
         show(ui, &env);
     });
     // The script alert editor is a window of its own over the Alerts window: its two columns
     // need more room than a small Alerts window has.
     if let Some(builder) = editor {
-        ctx.show_viewport_deferred(script_editor_viewport_id(), builder, move |ui, _class| {
+        crate::ui::window::secondary::show(ctx, script_editor_viewport_id(), builder, move |ui, _class| {
             show_script_editor_window(ui, &for_editor);
         });
     }

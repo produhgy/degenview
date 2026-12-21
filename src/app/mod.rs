@@ -540,16 +540,7 @@ impl eframe::App for DegenViewApp {
             self.sync_alerts_viewport(ctx);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        self.financials.sync_viewport(
-            ctx,
-            self.fundamentals
-                .clone()
-                .map(|fundamentals| financials::Sources {
-                    fundamentals,
-                    quotes: self.quote_book.clone(),
-                    coordinator: self.quote_coordinator.clone(),
-                }),
-        );
+        self.sync_financials(ctx);
         self.tick_alerts(ctx);
         // Runs once per frame (not in `ui`, which also fires for the root viewport).
         self.migrate_pine_alerts();
@@ -596,6 +587,11 @@ impl eframe::App for DegenViewApp {
         #[cfg(target_arch = "wasm32")]
         {
             self.ui_web(ui);
+            // Over the tabs, as movable windows.
+            self.sync_settings_viewport(&ctx);
+            self.sync_doji_viewport(&ctx);
+            self.sync_alerts_viewport(&ctx);
+            self.sync_financials(&ctx);
             self.tick_alerts(&ctx);
             return;
         }
@@ -638,6 +634,19 @@ impl eframe::App for DegenViewApp {
 }
 
 impl DegenViewApp {
+    fn sync_financials(&self, ctx: &egui::Context) {
+        self.financials.sync_viewport(
+            ctx,
+            self.fundamentals
+                .clone()
+                .map(|fundamentals| financials::Sources {
+                    fundamentals,
+                    quotes: self.quote_book.clone(),
+                    coordinator: self.quote_coordinator.clone(),
+                }),
+        );
+    }
+
     /// Writes the window's frame for the next launch once it has held still for `settle_ms`; a
     /// failed write is offered again on the next tick.
     fn save_window_frame(&self, settle_ms: u64) {
