@@ -3,6 +3,7 @@
 # `default-members` is every one of them, so a plain `cargo build` or `cargo test` at the root covers
 # the whole workspace and not only the app package.
 [workspace]
+exclude = ["crates/patches"]
 members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/calendar", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/doji", "crates/net-web", "crates/store-web", "crates/web-std"]
 default-members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/calendar", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/doji"]
 
@@ -195,6 +196,10 @@ pollster = "1.0.1"
 # Secret storage on Linux (docs/flatpak.md): the Secret Service, or the Secret portal in a Flatpak.
 # The syllables a text field measures, cut as epaint cuts them (`ui::kit::TextEdit`).
 unicode-segmentation = "1.13.3"
+# Broker types are named across the app, so the crate builds for the browser too (its system root
+# store is empty there: crates/patches/rustls-native-certs). Live trading itself needs sockets.
+degenview-brokers = { version = "=0.11.0", features = ["coinbase", "binance", "kraken", "okx", "alpaca", "bitvavo", "robinhood", "bitpanda"] }
+rustls-native-certs = "0.8"
 
 # The browser build (`wasm32-unknown-unknown`). `[dependencies]` above holds what builds for every
 # target as written. What cannot build for the browser, or needs other features there, is declared
@@ -216,9 +221,7 @@ axum = "0.8.9"
 # account in sync, in their own repository (degenview/brokers) and published to crates.io. Pinned to
 # one exact version; no UI, database or async runtime lives in it. DegenView supplies the secret
 # store, the pending-order journal and everything on screen. docs/broker-trading.md.
-degenview-brokers = { version = "=0.11.0", features = ["coinbase", "binance", "kraken", "okx", "alpaca", "bitvavo", "robinhood", "bitpanda"] }
 tokio-postgres = { version = "0.7.18", default-features = false }
-rustls-native-certs = "0.8"
 
 # The browser forms of the lines above, and the switches crates need to find the browser's
 # randomness, clock and language. Absent in the browser: `egui_system_font_provider` (it starts a
@@ -361,3 +364,8 @@ icu_plurals = "2.4.0"
 degenview-brokers = { version = "=0.11.0", features = ["testing"] }
 degenview-fundamentals = { version = "=0.1.2", default-features = false, features = ["testing"] }
 parquet = { version = "60.2.0", default-features = false }
+
+# One vendored crate, for the browser build only: rustls-native-certs 0.8.4 with an empty store on
+# wasm32 (a page has no system certificates). Native targets compile the published code unchanged.
+[patch.crates-io]
+rustls-native-certs = { path = "crates/patches/rustls-native-certs" }
