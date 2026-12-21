@@ -1,0 +1,30 @@
+# A harness that runs the Pine engine in WebAssembly (browser or Node) and natively, with the same
+# bars and the same report, so the two builds can be compared. Not part of the app or the workspace.
+[package]
+name = "pine-wasm"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "GPL-3.0-only"
+
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "pine-native"
+path = "src/main.rs"
+
+[dependencies]
+degenview-pine = { path = "../../crates/pine" }
+degenview-market-core = { path = "../../crates/market-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true

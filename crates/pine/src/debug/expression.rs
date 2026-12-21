@@ -17,8 +17,10 @@ use crate::syntax::ast::{Argument, Expression, Statement};
 use crate::syntax::{scopes, traversal};
 use crate::{Lexer, Limits, Parser};
 
-/// Call sites of debugger expressions are numbered from here, far above any script's.
-const CALL_SITE_BASE: usize = 1 << 40;
+/// Call sites of debugger expressions are numbered from here, far above any script's. A 32-bit
+/// target (wasm32) cannot hold `1 << 40`, so there the base is `1 << 30`, still far above any
+/// script's call sites.
+const CALL_SITE_BASE: usize = if usize::BITS >= 64 { 1 << 40 } else { 1 << 30 };
 const MAX_LENGTH: usize = 2_000;
 
 /// An expression the debugger will run: parsed, and checked read-only.

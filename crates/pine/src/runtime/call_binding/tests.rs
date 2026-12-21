@@ -1039,29 +1039,32 @@ fn every_builtin_that_is_total_survives_hostile_arguments() {
         "the registry lists the builtins that are total: {}",
         names.len()
     );
-    let workers = std::thread::available_parallelism().map_or(2, usize::from);
-    let results: Vec<(&str, usize, Option<String>)> = std::thread::scope(|scope| {
-        let handles: Vec<_> = (0..workers)
-            .map(|worker| {
-                let names = &names;
-                scope.spawn(move || {
-                    names
-                        .iter()
-                        .skip(worker)
-                        .step_by(workers)
-                        .map(|name| {
-                            let (compiled, failure) = hostile_calls(name);
-                            (*name, compiled, failure)
-                        })
-                        .collect::<Vec<_>>()
-                })
+    let run = |worker: usize, workers: usize| {
+        names
+            .iter()
+            .skip(worker)
+            .step_by(workers)
+            .map(|name| {
+                let (compiled, failure) = hostile_calls(name);
+                (*name, compiled, failure)
             })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|handle| handle.join().expect("a worker finished"))
-            .collect()
-    });
+            .collect::<Vec<_>>()
+    };
+    // WebAssembly has no threads here: the same checks, one after another.
+    let results: Vec<(&str, usize, Option<String>)> = if cfg!(target_arch = "wasm32") {
+        run(0, 1)
+    } else {
+        let workers = std::thread::available_parallelism().map_or(2, usize::from);
+        std::thread::scope(|scope| {
+            let handles: Vec<_> = (0..workers)
+                .map(|worker| scope.spawn(move || run(worker, workers)))
+                .collect();
+            handles
+                .into_iter()
+                .flat_map(|handle| handle.join().expect("a worker finished"))
+                .collect()
+        })
+    };
     let failures: Vec<&str> = results
         .iter()
         .filter_map(|(_, _, failure)| failure.as_deref())
@@ -1189,6 +1192,10 @@ fn hoisting_checks(scripts: &[String]) -> (usize, Vec<String>) {
 
 /// `(scripts, hoisted, violations)` over `scripts`, checked on every core in turn.
 fn check_hoisting(scripts: &[String]) -> (usize, Vec<String>) {
+    // WebAssembly has no threads here: the same checks, one after another.
+    if cfg!(target_arch = "wasm32") {
+        return hoisting_checks(scripts);
+    }
     let workers = std::thread::available_parallelism().map_or(2, usize::from);
     let chunk = scripts.len().div_ceil(workers).max(1);
     std::thread::scope(|scope| {
