@@ -1,0 +1,28 @@
+# Lines for web/worker/wrangler.toml (owned by the networking thread).
+# They make the one shared Worker also serve the static app, so the page,
+# /relay/*, /sync/* and /api/* all share one origin (needed under COEP).
+
+# Paths relative to web/worker/. "../dist" is the shell's build output
+# (index.html, JS glue, .wasm, _headers). Change it if the shell picks another.
+[assets]
+directory = "../dist"
+binding = "ASSETS"
+not_found_handling = "none"
+# Only these paths run Worker code. Everything else is served straight from
+# the asset store: no Worker invocation, not counted against Worker requests.
+run_worker_first = ["/relay/*", "/sync/*", "/api/*"]
+
+# Phase 1 (Ryan, 2026-12-21): free workers.dev URL, no Cloudflare Access.
+# The app files are public; /relay/* and /sync/* are locked by RELAY_TOKEN.
+# URL: https://degenview-web.<account-subdomain>.workers.dev
+workers_dev = true
+preview_urls = false   # version preview URLs off: one URL to reason about
+
+# Phase 2 (later, with a domain + Access): set workers_dev = false and add
+# routes = [ { pattern = "charts.EXAMPLE.com", custom_domain = true } ]
+
+# Phase 1: no Access vars. auth.ts must then accept only the bearer token.
+# [vars]
+# ACCESS_TEAM_DOMAIN = "https://TEAM.cloudflareaccess.com"   # phase 2
+# ACCESS_AUD = "AUD_TAG_FROM_ACCESS_APP"                      # phase 2
+# RELAY_TOKEN is a secret: `wrangler secret put RELAY_TOKEN` (long random value).
