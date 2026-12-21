@@ -221,8 +221,9 @@ describe("other routes", () => {
 
   it("authenticates before the sync API", async () => {
     expect((await route(new Request("https://w/sync/v1/fetch"), env)).status).toBe(401);
-    const ok = new Request("https://w/sync/v1/fetch", { headers: { Authorization: "Bearer tok" } });
-    expect((await route(ok, env)).status).toBe(501);
+    // Past the sign-in, the sync routes answer: no D1 database is bound in this test.
+    const ok = new Request("https://w/sync/v1/fetch", { method: "POST", headers: { Authorization: "Bearer tok" } });
+    expect((await route(ok, env)).status).toBe(503);
   });
 });
 

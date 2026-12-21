@@ -41,7 +41,22 @@ fn icloud() -> Option<std::sync::Arc<dyn degenview::TransportFactory>> {
 
 #[cfg(not(all(target_os = "macos", feature = "icloud")))]
 fn icloud() -> Option<std::sync::Arc<dyn degenview::TransportFactory>> {
-    None
+    d1_sync()
+}
+
+/// Sync through a Cloudflare Worker and D1 (src/sync/transport/d1), in place of iCloud, when
+/// `DEGENVIEW_SYNC_URL` names the Worker and `DEGENVIEW_SYNC_TOKEN` holds its token. It takes the
+/// place of iCloud in Settings.
+#[cfg(not(all(target_os = "macos", feature = "icloud")))]
+fn d1_sync() -> Option<std::sync::Arc<dyn degenview::TransportFactory>> {
+    let base_url = std::env::var("DEGENVIEW_SYNC_URL").ok()?;
+    let token = std::env::var("DEGENVIEW_SYNC_TOKEN").ok()?;
+    Some(std::sync::Arc::new(degenview::D1Factory::new(
+        degenview::D1Config {
+            base_url,
+            http: std::sync::Arc::new(degenview::UreqHttp::new(token)),
+        },
+    )))
 }
 
 /// A GUI-subsystem build has no console, so a startup failure or a panic would vanish; show it in a dialog.

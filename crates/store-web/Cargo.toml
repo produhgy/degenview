@@ -1,0 +1,40 @@
+[package]
+name = "degenview-store-web"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+description = "Keeps byte images (the app's database, its files) in the browser's IndexedDB, for the WebAssembly build"
+license.workspace = true
+publish = false
+
+# Browser only. Every call is async and must stay on the thread that opened the shelf: IndexedDB
+# handles belong to one JS event loop.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3.83"
+# Not used here: turns on the host functions (clock, randomness, sleep) that rusqlite's SQLite
+# needs in a browser. Without this feature the web build fails to link
+# (`rust_sqlite_wasm_host_*` undefined). The app links this crate, so its SQLite gets them.
+sqlite-wasm-rs = { version = "0.6.3", features = ["wasm-bindgen"] }
+wasm-bindgen = "0.2.106"
+wasm-bindgen-futures = "0.4.56"
+web-sys = { version = "0.3.83", features = [
+    "DomException",
+    "DomStringList",
+    "Event",
+    "IdbDatabase",
+    "IdbFactory",
+    "IdbObjectStore",
+    "IdbOpenDbRequest",
+    "IdbRequest",
+    "IdbRequestReadyState",
+    "IdbTransaction",
+    "IdbTransactionMode",
+] }
+
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3.56"
+# The tests open SQLite in the browser the way the app does: rusqlite over sqlite-wasm-rs.
+rusqlite.workspace = true
+
+[lib]
+doctest = false

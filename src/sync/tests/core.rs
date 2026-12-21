@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(transparent)]
-pub(in crate::sync) struct Raw(pub(super) Value);
+pub(in crate::sync) struct Raw(pub(in crate::sync) Value);
 
 impl Document for Raw {
     fn document_id(&self) -> String {

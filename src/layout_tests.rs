@@ -1073,6 +1073,20 @@ const MARKET_CRATE_DEPENDENCIES: &[(&str, &[&str])] = &[
             "thiserror",
         ],
     ),
+    // The browser build's shelf in IndexedDB (web only): the JS bindings it needs, SQLite's host
+    // functions in a browser, and the browser test harness. No market code.
+    (
+        "store-web",
+        &[
+            "js-sys",
+            "rusqlite",
+            "sqlite-wasm-rs",
+            "wasm-bindgen",
+            "wasm-bindgen-futures",
+            "wasm-bindgen-test",
+            "web-sys",
+        ],
+    ),
 ];
 
 /// The crates written to run anywhere, a browser included, and what they may not name besides:
