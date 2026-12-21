@@ -3,8 +3,9 @@
 //! worker and spins the main thread. `spawn_async` gives a future a worker of its own, on its
 //! event loop, for work that needs JS callbacks (WebSockets, IndexedDB, timers).
 //!
-//! Not provided: `scope` and `Scope` are `std`'s and fail to spawn here, and a thread's name is
-//! not shown by `thread::current().name()` (it is the worker's name in the browser's tools only
+//! `scope` runs its threads on pool workers too and waits for all of them before it returns.
+//!
+//! A thread's name is not shown by `thread::current().name()` (it is the worker's name in the browser's tools only
 //! for `spawn_async`). A panic aborts its worker (this target has no unwinding); its handle's
 //! `join` then returns `Err`.
 
@@ -12,6 +13,7 @@ pub use std::thread::*;
 
 use std::any::Any;
 use std::fmt;
+use std::marker::PhantomData;
 use std::future::Future;
 use std::io;
 use std::num::NonZeroUsize;
@@ -26,6 +28,8 @@ use crate::time::Duration;
 const RUNNING: i32 = 0;
 const FINISHED: i32 = 1;
 const PANICKED: i32 = 2;
+/// A scoped thread that panicked and whose handle was joined: its scope does not panic for it.
+const PANIC_JOINED: i32 = 3;
 
 struct Packet<T> {
     state: AtomicI32,
@@ -209,4 +213,118 @@ pub fn available_parallelism() -> io::Result<NonZeroUsize> {
         .and_then(|value| value.as_f64())
         .unwrap_or(1.0) as usize;
     NonZeroUsize::new(count).ok_or_else(|| io::Error::new(io::ErrorKind::Unsupported, "no count"))
+}
+
+/// Something a scope waits for: a spawned thread's packet.
+trait Pending: Send + Sync {
+    /// Waits for the thread to end; true when it panicked.
+    fn wait(&self) -> bool;
+}
+
+impl<T: Send> Pending for Packet<T> {
+    fn wait(&self) -> bool {
+        loop {
+            match self.state.load(Ordering::Acquire) {
+                RUNNING => {
+                    futex::wait(&self.state, RUNNING, None);
+                }
+                PANICKED => return true,
+                _ => return false,
+            }
+        }
+    }
+}
+
+/// A scope to spawn threads that borrow from the caller, as `std::thread::Scope`.
+pub struct Scope<'scope, 'env: 'scope> {
+    /// The scope's threads, lifetime erased; `scope` waits for each before it returns.
+    pending: Mutex<Vec<Arc<dyn Pending>>>,
+    scope: PhantomData<&'scope mut &'scope ()>,
+    env: PhantomData<&'env mut &'env ()>,
+}
+
+/// An owned permission to join a scoped thread, as `std::thread::ScopedJoinHandle`.
+pub struct ScopedJoinHandle<'scope, T> {
+    packet: Arc<Packet<T>>,
+    scope: PhantomData<&'scope ()>,
+}
+
+impl<'scope, T> ScopedJoinHandle<'scope, T> {
+    /// Waits for the thread to end and returns its result, or `Err` when it panicked.
+    #[track_caller]
+    pub fn join(self) -> Result<T> {
+        let packet = Arc::clone(&self.packet);
+        let result = JoinHandle { packet: self.packet }.join();
+        if result.is_err() {
+            packet.state.store(PANIC_JOINED, Ordering::Release);
+        }
+        result
+    }
+
+    pub fn is_finished(&self) -> bool {
+        self.packet.state.load(Ordering::Acquire) != RUNNING
+    }
+}
+
+impl<T> fmt::Debug for ScopedJoinHandle<'_, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ScopedJoinHandle").finish_non_exhaustive()
+    }
+}
+
+impl<'scope, 'env> Scope<'scope, 'env> {
+    /// Spawns a thread that may borrow anything that outlives the scope.
+    pub fn spawn<F, T>(&'scope self, f: F) -> ScopedJoinHandle<'scope, T>
+    where
+        F: FnOnce() -> T + Send + 'scope,
+        T: Send + 'scope,
+    {
+        let packet: Arc<Packet<T>> = Packet::new();
+        let running = Arc::clone(&packet);
+        let on_panic = Arc::clone(&packet);
+        let job: Box<dyn FnOnce() + Send + 'scope> = Box::new(move || {
+            let _ = running.thread.set(current());
+            let mark: Arc<dyn Fn() + Send + Sync + 'scope> = Arc::new(move || on_panic.panicked());
+            // SAFETY: the mark is dropped before the job returns, and `scope` waits for the job.
+            let mark: Arc<dyn Fn() + Send + Sync> = unsafe { std::mem::transmute(mark) };
+            let value = pool::while_running(mark, f);
+            running.finish(value);
+        });
+        // SAFETY: `scope` does not return until this job has finished or panicked, so nothing it
+        // borrows (all of it outlives `'scope`) is gone while it runs.
+        let job: Box<dyn FnOnce() + Send + 'static> = unsafe { std::mem::transmute(job) };
+        let pending: Arc<dyn Pending + 'scope> = packet.clone();
+        // SAFETY: as for the job; the scope drops these after waiting.
+        let pending: Arc<dyn Pending> = unsafe { std::mem::transmute(pending) };
+        self.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(pending);
+        pool::submit(job);
+        ScopedJoinHandle { packet, scope: PhantomData }
+    }
+}
+
+impl fmt::Debug for Scope<'_, '_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Scope").finish_non_exhaustive()
+    }
+}
+
+/// Creates a scope for spawning threads that borrow from the caller, as `std::thread::scope`.
+/// Every thread spawned in it has ended when it returns; a thread that panicked and was not
+/// joined makes it panic.
+#[track_caller]
+pub fn scope<'env, F, T>(f: F) -> T
+where
+    F: for<'scope> FnOnce(&'scope Scope<'scope, 'env>) -> T,
+{
+    let scope = Scope { pending: Mutex::new(Vec::new()), scope: PhantomData, env: PhantomData };
+    let result = f(&scope);
+    let pending = std::mem::take(&mut *scope.pending.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
+    let mut panicked = false;
+    for thread in pending {
+        panicked |= thread.wait();
+    }
+    if panicked {
+        panic!("a scoped thread panicked");
+    }
+    result
 }

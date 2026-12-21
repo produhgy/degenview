@@ -73,3 +73,24 @@ pub mod real_time {
         }
     }
 }
+
+/// `std::env` with what panics on wasm32-unknown-unknown made harmless: `temp_dir` names a folder
+/// (no file in a page opens anyway; std's own panics with "no filesystem on this platform").
+#[cfg(target_arch = "wasm32")]
+pub mod env {
+    pub use std::env::*;
+
+    pub fn temp_dir() -> std::path::PathBuf {
+        std::path::PathBuf::from("/tmp")
+    }
+}
+
+/// `std::process` with an `id` (std's panics: "no pids on this platform"). A page is one process.
+#[cfg(target_arch = "wasm32")]
+pub mod process {
+    pub use std::process::*;
+
+    pub fn id() -> u32 {
+        1
+    }
+}

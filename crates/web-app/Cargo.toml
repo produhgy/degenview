@@ -1,0 +1,19 @@
+[package]
+name = "degenview-web-app"
+version = "0.0.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "The browser build's module: the app linked as one wasm file (built by scripts/build-web.sh)"
+
+# A separate crate so the app's own library stays an rlib on native targets.
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+degenview = { path = "../.." }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+degenview-web-std.workspace = true
+# WebGL2 as well as WebGPU: browsers without WebGPU (and headless test browsers) still draw.
+wgpu = { version = "30", default-features = false, features = ["webgl"] }

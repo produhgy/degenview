@@ -6,3 +6,5 @@
 /.pine-corpus
 /.idea
 /target-web
+/web/worker/.dev.vars
+/web/dist

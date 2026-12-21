@@ -399,8 +399,9 @@ fn show_restart_prompt(ctx: &egui::Context, env: &WindowEnv, update: &UpdateView
 }
 
 impl DegenViewApp {
-    pub(super) fn sync_viewports(&self, ctx: &egui::Context) {
-        // What a script alert would watch: the focused chart's market.
+    /// What every window is drawn with, and the market a script alert would watch (the focused
+    /// chart's).
+    fn window_env(&self) -> (WindowEnv, Option<crate::pine_studio::ChartInfo>) {
         let chart_info = self
             .focused_pine_target()
             .map(|target| crate::pine_studio::ChartInfo {
@@ -442,6 +443,25 @@ impl DegenViewApp {
             alert_banner: self.alerts.banner().clone(),
             quote_book: self.quote_book.clone(),
         };
+        (env, chart_info)
+    }
+
+    /// The browser has one canvas: the first window's strip and tabs fill the root viewport, and
+    /// closing the last tab opens a fresh one instead of quitting.
+    #[cfg(target_arch = "wasm32")]
+    pub(super) fn ui_web(&mut self, ui: &mut egui::Ui) {
+        if self.tabs.windows().is_empty() {
+            self.add_tab(None);
+        }
+        let Some((window, _)) = self.tabs.windows().snapshot().into_iter().next() else {
+            return;
+        };
+        let (env, chart_info) = self.window_env();
+        show_window(ui, &env, window.id, chart_info);
+    }
+
+    pub(super) fn sync_viewports(&self, ctx: &egui::Context) {
+        let (env, chart_info) = self.window_env();
         for (window, placement) in self.tabs.windows().snapshot() {
             let (title, is_scripts) = env
                 .tabs

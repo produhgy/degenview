@@ -37,7 +37,13 @@ pub fn cross_origin_isolated() -> bool {
 /// Starts `workers` pool workers and resolves once they are all waiting for work. Optional:
 /// `thread::spawn` starts workers on demand. Starting a few first means the first spawns run at
 /// once, without waiting for a worker script to load (which needs the main thread's event loop).
+///
+/// Call it on the page's thread, first: it also tells parking_lot (egui's locks) to spin there
+/// rather than wait, which a page's main thread may not do.
 pub async fn init(workers: usize) {
+    if is_main_thread() {
+        parking_lot_core::mark_main_thread();
+    }
     crate::pool::prewarm(workers).await;
 }
 

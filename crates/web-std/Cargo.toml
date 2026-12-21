@@ -14,6 +14,8 @@ wasm-bindgen = "0.2.129"
 wasm-bindgen-futures = "0.4.79"
 js-sys = "0.3.106"
 web-time = "1.1.0"
+# Marks the page's main thread so parking_lot spins there (crates/patches/parking_lot_core).
+parking_lot_core = { version = "0.9.12", features = ["nightly"] }
 web-sys = { version = "0.3.106", features = [
     "console",
     "Blob",

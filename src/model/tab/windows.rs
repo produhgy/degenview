@@ -7,7 +7,7 @@ pub type TabId = u64;
 pub type WindowId = u64;
 
 /// Windows and Linux end the app with its last window; macOS stays in the Dock.
-pub const LAST_WINDOW_QUITS: bool = !cfg!(target_os = "macos");
+pub const LAST_WINDOW_QUITS: bool = !cfg!(any(target_os = "macos", target_arch = "wasm32"));
 
 /// What the OS close button of a window asks for.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

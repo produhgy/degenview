@@ -4,7 +4,7 @@
 # the whole workspace and not only the app package.
 [workspace]
 exclude = ["crates/patches"]
-members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/calendar", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/doji", "crates/net-web", "crates/store-web", "crates/web-std"]
+members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/calendar", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/doji", "crates/net-web", "crates/store-web", "crates/web-std", "crates/web-app"]
 default-members = [".", "crates/market-core", "crates/market", "crates/chart-core", "crates/calendar", "crates/data-core", "crates/data-sqlite", "crates/data", "crates/alert-core", "crates/bars", "crates/pine", "crates/doji"]
 
 [workspace.package]
@@ -374,3 +374,19 @@ parquet = { version = "60.2.0", default-features = false }
 # wasm32 (a page has no system certificates). Native targets compile the published code unchanged.
 [patch.crates-io]
 rustls-native-certs = { path = "crates/patches/rustls-native-certs" }
+# parking_lot_core 0.9.12 whose wasm parker spins on the page's main thread (egui's locks are
+# parking_lot; a page's main thread may not block). Native targets compile the published code.
+parking_lot_core = { path = "crates/patches/parking_lot_core" }
+# degenview-eframe 0.37.4 whose web clock (now_sec) works on worker threads, which request repaints.
+degenview-eframe = { path = "crates/patches/degenview-eframe" }
+
+# The browser build's debug profile (scripts/build-web.sh). egui's locks check for deadlocks with a
+# timeout in debug builds, which reads std's clock, and a page has none.
+[profile.web-dev]
+inherits = "dev"
+
+[profile.web-dev.package.epaint]
+debug-assertions = false
+
+[profile.web-dev.package.egui]
+debug-assertions = false

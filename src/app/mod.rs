@@ -505,22 +505,41 @@ impl DegenViewApp {
 
 impl eframe::App for DegenViewApp {
     /// Clear where windows round their corners (`ui::window::corners`); otherwise eframe's default.
-    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
-        if crate::ui::window::chrome::rounded_corners() {
+    fn clear_color(&self, visuals: &egui::Visuals) -> [f32; 4] {
+        // The page shows through a translucent canvas.
+        if cfg!(target_arch = "wasm32") {
+            visuals.panel_fill.to_normalized_gamma_f32()
+        } else if crate::ui::window::chrome::rounded_corners() {
             [0.0; 4]
         } else {
             egui::Color32::from_rgba_unmultiplied(12, 12, 12, 180).to_normalized_gamma_f32()
         }
     }
 
+    /// The web backend leaves the root viewport's `focused` unset; the app's focus checks read it.
+    #[cfg(target_arch = "wasm32")]
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, raw_input: &mut egui::RawInput) {
+        let focused = raw_input.focused;
+        raw_input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .focused = Some(focused);
+    }
+
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         crate::ui::theme::sync(ctx);
         self.process_commands(ctx);
         crate::graphics::apply_surface(frame, self.graphics_prefs);
-        self.sync_viewports(ctx);
-        self.sync_settings_viewport(ctx);
-        self.sync_doji_viewport(ctx);
-        self.sync_alerts_viewport(ctx);
+        // On the web `logic` and `ui` share one pass and `ui` draws every window.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.sync_viewports(ctx);
+            self.sync_settings_viewport(ctx);
+            self.sync_doji_viewport(ctx);
+            self.sync_alerts_viewport(ctx);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         self.financials.sync_viewport(
             ctx,
             self.fundamentals
@@ -555,12 +574,16 @@ impl eframe::App for DegenViewApp {
         self.tick_paper_sound();
         self.broker_host.tick_quotes();
         self.tabs.tick_links(ctx);
-        self.tabs.windows().restore_frames(
-            ctx,
-            native_bridge::screen_layout(),
-            now_ms().max(0) as u64,
-        );
-        self.save_window_frame(WINDOW_FRAME_SETTLE_MS);
+        // A browser tab has no window frame to restore or save.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            self.tabs.windows().restore_frames(
+                ctx,
+                native_bridge::screen_layout(),
+                now_ms().max(0) as u64,
+            );
+            self.save_window_frame(WINDOW_FRAME_SETTLE_MS);
+        }
         if self.session.is_due() {
             self.save_session();
         }
@@ -570,6 +593,13 @@ impl eframe::App for DegenViewApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.process_commands(&ctx);
+        #[cfg(target_arch = "wasm32")]
+        {
+            self.ui_web(ui);
+            self.tick_alerts(&ctx);
+            return;
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         self.sync_viewports(&ctx);
         self.sync_settings_viewport(&ctx);
         self.sync_doji_viewport(&ctx);

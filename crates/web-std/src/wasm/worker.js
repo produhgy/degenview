@@ -1,3 +1,5 @@
+// Whole Rust stacks in a worker's panic report (the default keeps 10 frames).
+Error.stackTraceLimit = 100;
 // A thread's worker. It is a file of the site, not a blob, so relative URLs (fetch("/api/..."),
 // XHR) resolve against the page's origin inside it. The page's wasm-bindgen glue arrives in the
 // first message and is imported from there, with the module and the shared memory.

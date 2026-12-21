@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DegenView</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0f1013; overflow: hidden; }
+  canvas { width: 100%; height: 100%; display: block; }
+  #status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+            color: #9aa0a6; font: 14px system-ui, sans-serif; pointer-events: none; }
+</style>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="status">Loading DegenView…</div>
+<script type="module">
+  import init, { start } from "./pkg/degenview_web_app.js";
+  const status = document.getElementById("status");
+  // Behind Cloudflare Access the relay needs no token. Otherwise the relay's token is asked for once
+  // and kept in this browser (?token= sets it); it is never part of the site's files.
+  const params = new URLSearchParams(location.search);
+  if (params.has("token")) {
+    localStorage.setItem("degenview.relayToken", params.get("token"));
+    history.replaceState(null, "", location.pathname);
+  }
+  const token = localStorage.getItem("degenview.relayToken") || undefined;
+  try {
+    await init();
+    await start(document.getElementById("canvas"), token);
+    status.remove();
+  } catch (error) {
+    status.textContent = "DegenView could not start: " + error;
+    console.error(error);
+  }
+</script>
+</body>
+</html>
