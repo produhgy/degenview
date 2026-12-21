@@ -1,0 +1,96 @@
+# Web build deploy to Cloudflare (Workers + Static Assets). See deploy/HOSTING.md.
+# Builds the wasm app, applies D1 migrations, deploys the one Worker that
+# serves the app and its API. Runs on pushes to web/main and by hand.
+name: Deploy web
+on:
+  push:
+    branches: [web/main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-web
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment: production   # add required reviewers here if wanted
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # Toolchain comes from the shell's rust-toolchain-web.toml (pinned nightly,
+      # rust-src for -Z build-std, wasm32-unknown-unknown target).
+      - name: Install Rust toolchain for web
+        run: |
+          rustup toolchain install "$(sed -n 's/^channel *= *"\(.*\)"/\1/p' rust-toolchain-web.toml)" \
+            --profile minimal --component rust-src --target wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: web
+      - name: Install wasm-bindgen-cli (matches Cargo.lock)
+        run: cargo install wasm-bindgen-cli --version 0.2.129 --locked
+
+      # The shell owns this script. It must leave index.html, the JS glue,
+      # the .wasm and _headers in web/dist.
+      - name: Build web app
+        run: ./scripts/build-web.sh --release
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Install Worker dependencies
+        working-directory: web/worker
+        run: npm ci
+
+      # Workers Static Assets refuse files over 25 MiB. If the build makes one,
+      # upload it to R2 under the same path and drop it from web/dist; the
+      # Worker serves it from there (web/worker/src/large-assets.ts) with the
+      # same headers. Uploaded before deploy, so new HTML never points at a
+      # missing file. Without the LARGE_ASSETS_BUCKET variable, fail instead.
+      - name: Move files over 25 MiB to R2
+        env:
+          BUCKET: ${{ vars.LARGE_ASSETS_BUCKET }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        working-directory: web/worker
+        run: |
+          set -euo pipefail
+          mapfile -t big < <(cd ../dist && find . -type f -size +25M | sed 's#^\./##')
+          [ ${#big[@]} -eq 0 ] && { echo "No file over 25 MiB"; exit 0; }
+          if [ -z "$BUCKET" ]; then printf 'Over 25 MiB: %s\n' "${big[@]}"; exit 1; fi
+          for f in "${big[@]}"; do
+            case "$f" in *.wasm) ct=application/wasm ;; *.js) ct="text/javascript; charset=utf-8" ;; *) ct=application/octet-stream ;; esac
+            npx wrangler r2 object put "$BUCKET/$f" --remote --file "../dist/$f" --content-type "$ct"
+            rm "../dist/$f"
+            echo "Moved $f to R2"
+          done
+
+      - name: Apply D1 migrations
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: web/worker
+          command: d1 migrations apply DB --remote
+
+      - name: Deploy Worker and static app
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          workingDirectory: web/worker
+          command: deploy
+
+      - name: Smoke test (headers behind Access)
+        env:
+          APP_URL: ${{ vars.APP_URL }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        if: ${{ vars.APP_URL != '' }}
+        run: ./deploy/check-headers.sh "$APP_URL"

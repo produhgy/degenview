@@ -1,0 +1,17 @@
+# DegenView web: response headers for every static file.
+# COOP + COEP make the page cross-origin isolated, which wasm threads
+# (SharedArrayBuffer) require. They must be on index.html AND on every
+# worker script, so they apply to all paths.
+/*
+  Cross-Origin-Opener-Policy: same-origin
+  Cross-Origin-Embedder-Policy: require-corp
+  Cross-Origin-Resource-Policy: same-origin
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=()
+
+# Always revalidate the entry page so a deploy is picked up on reload.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache
