@@ -11,6 +11,8 @@ export interface Envelope {
   url: string;
   headers?: [string, string][];
   body?: string | null;
+  /** A body that is not text (an image upload), as base64, in place of `body`. */
+  body_base64?: string | null;
   max_body_bytes?: number;
   token?: string | null;
   /** Answer with `body_base64` instead of `body`: an image. */
@@ -102,13 +104,21 @@ export async function relayHttp(
   if (identity instanceof Response) return identity;
 
   let method = envelope.method.toUpperCase();
-  if (!["GET", "POST", "HEAD"].includes(method)) return refuse(400, "method_not_allowed");
+  if (!["GET", "POST", "HEAD", "PUT", "PATCH", "DELETE"].includes(method)) return refuse(400, "method_not_allowed");
   const limit = Math.min(Math.max(1, envelope.max_body_bytes ?? 8 * 1024 * 1024), MOST_BODY_BYTES);
 
   const binary = envelope.binary === true;
   let target = allowedUrl(envelope.url, env.EXTRA_HOSTS, ["https:"], binary);
   if (typeof target === "string") return refuse(403, target, { detail: hostOf(envelope.url) });
-  let body = envelope.body ?? undefined;
+  let body: string | undefined = envelope.body ?? undefined;
+  let bytesBody: Uint8Array | undefined;
+  if (typeof envelope.body_base64 === "string") {
+    try {
+      bytesBody = Uint8Array.from(atob(envelope.body_base64), (c) => c.charCodeAt(0));
+    } catch {
+      return refuse(400, "bad_envelope", { detail: "body_base64" });
+    }
+  }
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     const host = target.hostname;
@@ -131,7 +141,7 @@ export async function relayHttp(
       response = await upstream(url, {
         method,
         headers,
-        body: method === "POST" ? body : undefined,
+        body: ["POST", "PUT", "PATCH", "DELETE"].includes(method) ? (bytesBody ?? body) : undefined,
         redirect: "manual",
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
@@ -150,6 +160,7 @@ export async function relayHttp(
       if (response.status === 303 || ((response.status === 301 || response.status === 302) && method === "POST")) {
         method = "GET";
         body = undefined;
+        bytesBody = undefined;
       }
       // Keys stay with the host they were meant for.
       if (next.hostname !== target.hostname) envelope.headers = [];

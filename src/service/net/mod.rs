@@ -8,6 +8,9 @@ pub mod http;
 pub mod multipart;
 pub mod proxy;
 pub(in crate::service) mod rate_limit;
+/// ureq's agents in the browser build, through the relay.
+#[cfg(target_arch = "wasm32")]
+mod relay_transport;
 mod trust;
 #[cfg_attr(target_arch = "wasm32", path = "ws_web.rs")]
 pub(in crate::service) mod ws;

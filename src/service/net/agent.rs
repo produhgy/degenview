@@ -18,6 +18,7 @@ use ureq::config::ConfigBuilder;
 use ureq::http::{Response, Uri};
 use ureq::typestate::AgentScope;
 use ureq::unversioned::resolver::Resolver;
+#[cfg(not(target_arch = "wasm32"))]
 use ureq::unversioned::transport::DefaultConnector;
 
 /// Redirects a GET follows by hand, as `ureq`'s own limit.
@@ -50,8 +51,17 @@ pub(super) fn for_dns_server(url: &str, resolver: impl Resolver) -> ureq::Agent 
     assemble(config, resolver)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn assemble(config: ureq::config::Config, resolver: impl Resolver) -> ureq::Agent {
     ureq::Agent::with_parts(config, DefaultConnector::default(), resolver)
+}
+
+/// The browser build: no sockets and no lookup of names; every agent's requests go through the
+/// relay (`relay_transport`), whatever proxy or resolver it was given.
+#[cfg(target_arch = "wasm32")]
+fn assemble(config: ureq::config::Config, _resolver: impl Resolver) -> ureq::Agent {
+    use super::relay_transport::{NoLookup, RelayConnector};
+    ureq::Agent::with_parts(config, RelayConnector, NoLookup)
 }
 
 /// The two agents for one generation of the network settings: for hosts that go through the proxy, and for hosts

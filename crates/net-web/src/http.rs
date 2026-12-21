@@ -69,6 +69,18 @@ impl<T: Transport> WebHttp<T> {
         self.send_as(method, request, body, binary)
     }
 
+    /// One request with a body of any bytes, answered as bytes, whatever the status: what an
+    /// HTTP/1.1 transport (`h1`) needs. No pacing, no retry.
+    pub fn exchange_bytes(
+        &self,
+        method: &str,
+        request: &Request<'_>,
+        body: Option<&[u8]>,
+    ) -> Result<Answered, Error> {
+        let encoded = body.map(crate::relay::encode_base64);
+        self.send_envelope(method, request, None, encoded, true)
+    }
+
     fn send_as(
         &self,
         method: &str,
@@ -76,9 +88,20 @@ impl<T: Transport> WebHttp<T> {
         body: Option<&str>,
         binary: bool,
     ) -> Result<Answered, Error> {
+        self.send_envelope(method, request, body, None, binary)
+    }
+
+    fn send_envelope(
+        &self,
+        method: &str,
+        request: &Request<'_>,
+        body: Option<&str>,
+        body_base64: Option<String>,
+        binary: bool,
+    ) -> Result<Answered, Error> {
         let limit = request.max_body_bytes.unwrap_or(MAX_BODY_BYTES);
         let mut headers: Vec<(&str, &str)> = request.headers.to_vec();
-        if body.is_some()
+        if (body.is_some() || body_base64.is_some())
             && !headers
                 .iter()
                 .any(|(name, _)| name.eq_ignore_ascii_case("content-type"))
@@ -90,6 +113,7 @@ impl<T: Transport> WebHttp<T> {
             url: request.url,
             headers,
             body,
+            body_base64,
             max_body_bytes: limit,
             token: self.config.token.as_deref(),
             binary,
@@ -354,6 +378,31 @@ mod tests {
             .unwrap();
         assert_eq!(bytes, [0x89, b'P', b'N', b'G']);
         assert_eq!(scripted.sent.lock()[0].1["binary"], true);
+    }
+
+    #[test]
+    fn a_byte_body_travels_as_base64_and_comes_back_as_bytes() {
+        let scripted =
+            Scripted::with(&[(200, r#"{"status":201,"headers":[],"body_base64":"b2s="}"#)]);
+        let answered = http(&scripted)
+            .exchange_bytes(
+                "POST",
+                &Request::get("https://api.imgbb.com/1/upload")
+                    .headers(&[("Content-Type", "multipart/form-data; boundary=x")]),
+                Some(&[0xff, 0xd8]),
+            )
+            .unwrap();
+        assert_eq!(
+            (answered.status, answered.bytes.unwrap()),
+            (201, b"ok".to_vec())
+        );
+        let sent = scripted.sent.lock();
+        assert_eq!(sent[0].1["body_base64"], "/9g=");
+        assert_eq!(sent[0].1["binary"], true);
+        assert_eq!(
+            sent[0].1["headers"],
+            serde_json::json!([["Content-Type", "multipart/form-data; boundary=x"]])
+        );
     }
 
     #[test]
