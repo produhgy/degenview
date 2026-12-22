@@ -23,6 +23,12 @@ const MOST_PAUSE_WAIT: Duration = Duration::from_secs(5);
 /// text. `web::Xhr` in a browser, a fake in tests.
 pub trait Transport: Send + Sync {
     fn post(&self, endpoint: &str, envelope: &str) -> (u16, String);
+
+    /// A bare GET from the browser itself to a venue that answers any origin, with no header of
+    /// its own, so no preflight. The status and body, or `None` when no answer came.
+    fn get_direct(&self, _url: &str) -> Option<(u16, String)> {
+        None
+    }
 }
 
 pub struct WebHttp<T> {
@@ -109,6 +115,22 @@ impl<T: Transport> WebHttp<T> {
             headers.push(("Content-Type", "application/json"));
         }
         let url = crate::relay::mirrored(request.url);
+        // Asked first: the relay's Cloudflare addresses are refused there (HTTP 403).
+        if method == "GET"
+            && !binary
+            && crate::relay::answers_browsers(&url)
+            && let Some((status, body)) = self.transport.get_direct(&url)
+        {
+            if body.len() as u64 > limit {
+                return Err(Error::BodyTooLarge(limit));
+            }
+            return Ok(Answered {
+                status,
+                headers: Vec::new(),
+                body,
+                bytes: None,
+            });
+        }
         let envelope = Envelope {
             method,
             url: &url,
@@ -253,6 +275,72 @@ mod tests {
                 .extend(replies.iter().map(|&(s, t)| (s, t.to_owned())));
             scripted
         }
+    }
+
+    /// A browser that reaches venues itself with `direct`, and the relay otherwise.
+    struct Browser<'a> {
+        relay: &'a Scripted,
+        direct: Option<(u16, &'static str)>,
+        asked: SpinLock<Vec<String>>,
+    }
+
+    impl Transport for &Browser<'_> {
+        fn post(&self, endpoint: &str, envelope: &str) -> (u16, String) {
+            self.relay.post(endpoint, envelope)
+        }
+
+        fn get_direct(&self, url: &str) -> Option<(u16, String)> {
+            self.asked.lock().push(url.to_owned());
+            self.direct.map(|(status, body)| (status, body.to_owned()))
+        }
+    }
+
+    fn ask(browser: &Browser<'_>, url: &str) -> Result<String, Error> {
+        let config = RelayConfig {
+            base_url: "https://relay.test".to_owned(),
+            token: Some("tok".to_owned()),
+            relayed_socket_hosts: vec![],
+        };
+        WebHttp::new(config, browser).get(&Request::get(url).retry(Retry::Never))
+    }
+
+    #[test]
+    fn binance_market_data_is_asked_from_the_browser_and_not_the_relay() {
+        const KLINES: &str = "https://api.binance.com/api/v3/klines?symbol=BTCUSDT";
+        let relay = Scripted::default();
+        let mut browser = Browser {
+            relay: &relay,
+            direct: Some((200, "[1]")),
+            asked: SpinLock::default(),
+        };
+        assert_eq!(ask(&browser, KLINES).unwrap(), "[1]");
+        assert_eq!(
+            *browser.asked.lock(),
+            ["https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT"]
+        );
+        // The venue's own refusal is the answer; the relay is not asked for a second one.
+        browser.direct = Some((429, ""));
+        assert_eq!(ask(&browser, KLINES), Err(Error::Status(429)));
+        assert!(relay.sent.lock().is_empty());
+    }
+
+    #[test]
+    fn the_relay_answers_when_the_browser_cannot_and_for_every_other_venue() {
+        let relay = Scripted::with(&[
+            (200, r#"{"status":200,"body":"relayed"}"#),
+            (200, r#"{"status":200,"body":"kraken"}"#),
+        ]);
+        let browser = Browser {
+            relay: &relay,
+            direct: None,
+            asked: SpinLock::default(),
+        };
+        let ping = "https://api.binance.com/api/v3/ping";
+        assert_eq!(ask(&browser, ping).unwrap(), "relayed");
+        assert_eq!(browser.asked.lock().len(), 1);
+        let kraken = "https://api.kraken.com/0/public/OHLC";
+        assert_eq!(ask(&browser, kraken).unwrap(), "kraken");
+        assert_eq!(browser.asked.lock().len(), 1);
     }
 
     impl Transport for &Scripted {

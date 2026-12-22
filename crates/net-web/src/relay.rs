@@ -115,6 +115,12 @@ pub fn mirrored(url: &str) -> std::borrow::Cow<'_, str> {
     }
 }
 
+/// Whether the page asks `url`'s host itself instead of through the relay: Binance's market-data
+/// mirror answers any origin (`Access-Control-Allow-Origin: *`) and refuses Cloudflare Workers.
+pub fn answers_browsers(url: &str) -> bool {
+    url.starts_with("https://data-api.binance.vision/")
+}
+
 /// The host of an absolute URL, without port or credentials.
 pub fn host_of(url: &str) -> Option<&str> {
     let rest = url.split_once("://")?.1;

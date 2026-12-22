@@ -77,6 +77,12 @@ only, so Settings can show a venue as configured or not.
 
 Set each one with `wrangler secret put NAME`.
 
+## Binance: asked by the browser itself
+
+Binance's market-data mirror (`data-api.binance.vision`) refuses Cloudflare Workers with a 403 and
+answers any origin, so the page asks it directly (`relay::answers_browsers`,
+`Transport::get_direct`). The relay is only the fallback when the browser gets no answer.
+
 ## WebSockets
 
 Browser WebSockets aren't subject to CORS or COEP, so public feeds (Binance, Bybit, OKX…) are

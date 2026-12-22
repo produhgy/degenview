@@ -25,6 +25,17 @@ impl Transport for Xhr {
         };
         run().unwrap_or((0, String::new()))
     }
+
+    fn get_direct(&self, url: &str) -> Option<(u16, String)> {
+        let run = || -> Result<(u16, String), wasm_bindgen::JsValue> {
+            let xhr = XmlHttpRequest::new()?;
+            xhr.open_with_async("GET", url, false)?;
+            xhr.send()?;
+            Ok((xhr.status()?, xhr.response_text()?.unwrap_or_default()))
+        };
+        // A blocked or failed request throws, or ends with status 0.
+        run().ok().filter(|&(status, _)| status != 0)
+    }
 }
 
 /// Posts `body` and waits for the answer, whatever its status; `Err` when none came. On a Web
