@@ -238,6 +238,15 @@ const UI_IDLE: Duration = Duration::from_secs(3);
 #[cfg(test)]
 const UI_IDLE: Duration = Duration::from_millis(300);
 
+/// A batch with nothing in it: applying it only retries what was held back.
+fn nothing_new() -> RemoteBatch {
+    RemoteBatch {
+        id: 0,
+        records: Vec::new(),
+        deletions: Vec::new(),
+    }
+}
+
 /// What applying fetched changes needs, shared by the app thread and the worker.
 #[derive(Clone)]
 struct Applier {
@@ -625,12 +634,26 @@ impl SyncHost {
         if !ready {
             return;
         }
+        self.apply_waiting_scripts();
         let queued = self.applier.with_scripts(|sink| {
             let store = lock(&self.store);
             scan_scripts(&store, sink, &self.script_cache)
         });
         if queued.is_ok_and(|done| done.upserts + done.deletes > 0) {
             self.tell(WorkerMsg::Tick);
+        }
+    }
+
+    /// Applies scripts that arrived while they could not be saved: one was being edited, or the
+    /// build had no library (the browser's first ones). Otherwise they would wait for the next
+    /// change from another device, which may never come.
+    fn apply_waiting_scripts(&self) {
+        let waiting = lock(&self.store).inbox_count(&["busy"]).unwrap_or(0);
+        if waiting == 0 || lock(&self.applier.scripts).is_none() {
+            return;
+        }
+        if let Ok(report) = self.applier.apply(&nothing_new()) {
+            lock(&self.shared).reports.push(report);
         }
     }
 
@@ -728,12 +751,7 @@ impl SyncHost {
                 drop(store);
                 if on {
                     // Records held back while it was off, and script changes made meanwhile.
-                    let empty = crate::sync::engine::core::RemoteBatch {
-                        id: 0,
-                        records: Vec::new(),
-                        deletions: Vec::new(),
-                    };
-                    if let Ok(report) = self.applier.apply(&empty) {
+                    if let Ok(report) = self.applier.apply(&nothing_new()) {
                         lock(&self.shared).reports.push(report);
                     }
                     self.note_scripts_changed();

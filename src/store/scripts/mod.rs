@@ -7,6 +7,9 @@
 //! renames and moves) and falls back to `index.json` (id → file name) for editors whose atomic
 //! saves drop extended attributes.
 
+#[cfg(any(test, target_arch = "wasm32"))]
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub mod page_files;
 pub mod registry;
 
 use crate::clock::now_ms;
@@ -18,9 +21,12 @@ use crate::model::pine::script::{
 use crate::model::pine::script_name::{self, EmptyName, FILE_EXTENSION};
 use degenview_pine::compiler;
 use degenview_pine::syntax::token::Limits;
+#[cfg(target_arch = "wasm32")]
+use page_files as fs;
 use registry::LibraryRegistry;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::collections::{HashMap, HashSet};
+#[cfg(not(target_arch = "wasm32"))]
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -134,9 +140,14 @@ impl ScriptStore {
         }
     }
 
-    /// The store under the app's data directory.
+    /// The store under the app's data directory. A page has none; its library lies at the root of
+    /// `page_files`.
     pub fn default_location() -> Option<Self> {
-        let base = crate::paths::data_dir()?;
+        let base = if cfg!(target_arch = "wasm32") {
+            PathBuf::from("/")
+        } else {
+            crate::paths::data_dir()?
+        };
         Some(Self::new(base.join("Scripts"), base.join("ScriptMetadata")))
     }
 
@@ -506,7 +517,7 @@ impl ScriptStore {
         }
         if let Some(file_name) = self.file_names.get(id) {
             let file = self.scripts_dir.join(file_name);
-            if file.exists() && trash(&file).is_err() {
+            if fs::exists(&file).unwrap_or(false) && trash(&file).is_err() {
                 fs::remove_file(&file)?;
             }
         }
@@ -735,7 +746,7 @@ impl ScriptStore {
         let source = self.scripts_dir.join(&old_name);
         let destination = self.file_for_name(name);
         self.assert_inside_library(&destination)?;
-        if !source.exists() {
+        if !fs::exists(&source).unwrap_or(false) {
             return Ok(());
         }
         let new_file_name = file_name_of(&destination).unwrap_or_default();
@@ -746,7 +757,7 @@ impl ScriptStore {
             fs::rename(&source, &temporary)?;
             fs::rename(&temporary, &destination)?;
         } else {
-            if destination.exists() {
+            if fs::exists(&destination).unwrap_or(false) {
                 return Err(ScriptStoreError::NameConflict);
             }
             fs::rename(&source, &destination)?;
@@ -937,7 +948,7 @@ fn trash(file: &Path) -> std::io::Result<()> {
     let base = stem(&file_name_of(file).unwrap_or_default());
     let mut target = trash_dir.join(format!("{base}.{FILE_EXTENSION}"));
     let mut n = 2;
-    while target.exists() {
+    while fs::exists(&target).unwrap_or(false) {
         target = trash_dir.join(format!("{base} {n}.{FILE_EXTENSION}"));
         n += 1;
     }
