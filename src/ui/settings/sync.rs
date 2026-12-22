@@ -843,7 +843,7 @@ fn prompts(ui: &mut egui::Ui, sync: &SyncHost, view: &SyncView) {
                 }
             });
         }
-        SyncPrompt::Join(summary) => join_prompt(ui, sync, summary),
+        SyncPrompt::Join(summary) => join_prompt(ui, sync, summary, icloud(view)),
         SyncPrompt::RemoteDataDeleted => {
             kit::notice_card(
                 ui,
@@ -904,17 +904,28 @@ fn prompts(ui: &mut egui::Ui, sync: &SyncHost, view: &SyncView) {
     ui.add_space(14.0);
 }
 
-fn join_prompt(ui: &mut egui::Ui, sync: &SyncHost, summary: &JoinSummary) {
+fn join_prompt(ui: &mut egui::Ui, sync: &SyncHost, summary: &JoinSummary, icloud: bool) {
     if summary.cloud_is_empty() {
         kit::notice_card(
             ui,
             Icon::Cycle,
             kit::ACCENT,
-            tr!("iCloud has no DegenView data yet"),
-            Some(&tr!(
-                "This Mac's data ({data}) will be uploaded so your other Macs can have it.",
-                data = counts_text(&summary.local)
-            )),
+            if icloud {
+                tr!("iCloud has no DegenView data yet")
+            } else {
+                tr!("Cloudflare has no DegenView data yet")
+            },
+            Some(&if icloud {
+                tr!(
+                    "This Mac's data ({data}) will be uploaded so your other Macs can have it.",
+                    data = counts_text(&summary.local)
+                )
+            } else {
+                tr!(
+                    "This computer's data ({data}) will be uploaded so your other devices can have it.",
+                    data = counts_text(&summary.local)
+                )
+            }),
             None,
         );
         ui.add_space(8.0);
@@ -933,8 +944,18 @@ fn join_prompt(ui: &mut egui::Ui, sync: &SyncHost, summary: &JoinSummary) {
         ui,
         Icon::Cycle,
         kit::ACCENT,
-        tr!("iCloud already has DegenView data"),
-        Some(&if macs > 0 {
+        if icloud {
+            tr!("iCloud already has DegenView data")
+        } else {
+            tr!("Cloudflare already has DegenView data")
+        },
+        Some(&if !icloud {
+            tr!(
+                "Cloudflare has {cloud}. This computer has {local}.",
+                cloud = counts_text(&summary.cloud),
+                local = counts_text(&summary.local)
+            )
+        } else if macs > 0 {
             tr_n!(
                 macs,
                 "iCloud has {cloud} from {count} Mac. This Mac has {local}.",
@@ -956,7 +977,12 @@ fn join_prompt(ui: &mut egui::Ui, sync: &SyncHost, summary: &JoinSummary) {
         if kit::push_button(ui, None, tr!("Merge (Recommended)"), true).clicked() {
             sync.act(SyncAction::ChooseJoin(JoinMode::Merge));
         }
-        if kit::push_button(ui, None, tr!("Use iCloud's Data"), true).clicked() {
+        let use_cloud = if icloud {
+            tr!("Use iCloud's Data")
+        } else {
+            tr!("Use Cloudflare's Data")
+        };
+        if kit::push_button(ui, None, use_cloud, true).clicked() {
             sync.act(SyncAction::ChooseJoin(JoinMode::UseCloud));
         }
         if kit::push_button(ui, None, tr!("Don't Sync"), true).clicked() {
@@ -966,9 +992,15 @@ fn join_prompt(ui: &mut egui::Ui, sync: &SyncHost, summary: &JoinSummary) {
     ui.add_space(4.0);
     small(
         ui,
-        tr!(
-            "Merge keeps everything from both. Using iCloud's data replaces this Mac's watchlists, layouts and templates after saving a copy you can restore; scripts, alerts, portfolios and paper accounts are always merged."
-        ),
+        if icloud {
+            tr!(
+                "Merge keeps everything from both. Using iCloud's data replaces this Mac's watchlists, layouts and templates after saving a copy you can restore; scripts, alerts, portfolios and paper accounts are always merged."
+            )
+        } else {
+            tr!(
+                "Merge keeps everything from both. Using Cloudflare's data replaces this computer's watchlists, layouts and templates after saving a copy you can restore; scripts, alerts, portfolios and paper accounts are always merged."
+            )
+        },
     );
 }
 

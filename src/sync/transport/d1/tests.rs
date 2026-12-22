@@ -42,7 +42,7 @@ impl Canned {
 }
 
 impl SyncHttp for Canned {
-    fn post(&self, url: String, body: String) -> HttpFuture {
+    fn post(&self, url: String, body: String) -> Result<HttpReply, String> {
         self.asked
             .lock()
             .unwrap()
@@ -53,7 +53,7 @@ impl SyncHttp for Canned {
             .unwrap()
             .pop_front()
             .unwrap_or(Err("no reply".into()));
-        Box::pin(std::future::ready(reply))
+        reply
     }
 }
 
@@ -76,7 +76,7 @@ fn run(http: &Arc<Canned>, commands: Vec<TransportCommand>) -> Vec<TransportEven
         http: Arc::clone(http) as Arc<dyn SyncHttp>,
     });
     for command in commands {
-        pollster::block_on(session.handle(command, &sink));
+        session.handle(command, &sink);
     }
     std::mem::take(&mut *events.lock().unwrap())
 }
@@ -102,6 +102,31 @@ fn save(seq: i64, id: &str, tag: Option<i64>) -> StagedChange {
 
 fn account(hash: &str) -> Result<HttpReply, String> {
     ok(json!({"status": "available", "user_hash": hash}))
+}
+
+/// The sync host's worker sends a command and then waits on its channel for the rest of its life.
+/// In a browser that thread never returns to an event loop, so a transport that ran its requests
+/// there would never make one.
+#[test]
+fn a_command_is_carried_out_while_the_thread_that_sent_it_waits() {
+    let http = Canned::with(vec![account("abc")]);
+    let (told, heard) = mpsc::channel();
+    let sender = std::thread::current().id();
+    let sink: EventSink = Arc::new(move |event| {
+        let _ = told.send((std::thread::current().id(), event));
+    });
+    let mut transport = D1Transport::new(
+        D1Config {
+            base_url: "https://charts.example/".into(),
+            http,
+        },
+        sink,
+    );
+    transport.send(TransportCommand::AccountCheck);
+    let (thread, _) = heard
+        .recv_timeout(Duration::from_secs(5))
+        .expect("an answer while this thread waits");
+    assert_ne!(thread, sender);
 }
 
 #[test]
@@ -316,20 +341,20 @@ struct DevHttp {
 }
 
 impl SyncHttp for DevHttp {
-    fn post(&self, url: String, body: String) -> HttpFuture {
+    fn post(&self, url: String, body: String) -> Result<HttpReply, String> {
         let answer = crate::service::net::http::post_json_raw(
             &url,
             &[("x-dev-user", self.user.as_str())],
             &body,
             64 * 1024 * 1024,
         );
-        Box::pin(std::future::ready(match answer {
+        match answer {
             Ok(raw) => Ok(HttpReply {
                 status: raw.status,
                 body: raw.body,
             }),
             Err(error) => Err(error.to_string()),
-        }))
+        }
     }
 }
 

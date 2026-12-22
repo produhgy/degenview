@@ -189,9 +189,6 @@ degenview-doji.workspace = true
 # follows the proxy setting.
 degenview-fundamentals = { version = "=0.1.2", default-features = false }
 futures-util = { version = "0.3.34", default-features = false }
-# Runs the D1 sync transport's requests on its own thread (src/sync/transport/d1). Already in the
-# tree through wgpu.
-pollster = "1.0.1"
 
 # Secret storage on Linux (docs/flatpak.md): the Secret Service, or the Secret portal in a Flatpak.
 # The syllables a text field measures, cut as epaint cuts them (`ui::kit::TextEdit`).

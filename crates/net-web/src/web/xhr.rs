@@ -26,3 +26,25 @@ impl Transport for Xhr {
         run().unwrap_or((0, String::new()))
     }
 }
+
+/// Posts `body` and waits for the answer, whatever its status; `Err` when none came. On a Web
+/// Worker only: a page may not block.
+pub fn post_blocking(
+    url: &str,
+    headers: &[(&str, &str)],
+    body: &str,
+) -> Result<(u16, String), String> {
+    let run = || -> Result<(u16, String), wasm_bindgen::JsValue> {
+        let xhr = XmlHttpRequest::new()?;
+        xhr.open_with_async("POST", url, false)?;
+        for (name, value) in headers {
+            xhr.set_request_header(name, value)?;
+        }
+        xhr.send_with_opt_str(Some(body))?;
+        Ok((xhr.status()?, xhr.response_text()?.unwrap_or_default()))
+    };
+    match run() {
+        Ok((0, _)) | Err(_) => Err("the sync server could not be reached".to_owned()),
+        Ok(answer) => Ok(answer),
+    }
+}

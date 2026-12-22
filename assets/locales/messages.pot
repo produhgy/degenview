@@ -4706,6 +4706,18 @@ msgstr ""
 msgid "Cloudflare Sync isn't available"
 msgstr ""
 
+#: src/ui/settings/sync.rs
+msgid "Cloudflare already has DegenView data"
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare has no DegenView data yet"
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare has {cloud}. This computer has {local}."
+msgstr ""
+
 #: src/model/drawings/style.rs
 msgid "Clover"
 msgstr ""
@@ -12297,6 +12309,13 @@ msgstr ""
 
 #: src/ui/settings/sync.rs
 msgid "Merge Into This Account"
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid ""
+"Merge keeps everything from both. Using Cloudflare's data replaces this "
+"computer's watchlists, layouts and templates after saving a copy you can "
+"restore; scripts, alerts, portfolios and paper accounts are always merged."
 msgstr ""
 
 #: src/ui/settings/sync.rs
@@ -22266,6 +22285,12 @@ msgstr ""
 msgid "This computer"
 msgstr ""
 
+#: src/ui/settings/sync.rs
+msgid ""
+"This computer's data ({data}) will be uploaded so your other devices can have "
+"it."
+msgstr ""
+
 #: src/service/system/entitlements.rs
 msgid ""
 "This copy of DegenView is not signed for iCloud. Install a release downloaded "
@@ -23623,6 +23648,10 @@ msgstr ""
 
 #: src/ui/paper/tables.rs
 msgid "Use BUY or SELL in a chart's header to open one."
+msgstr ""
+
+#: src/ui/settings/sync.rs
+msgid "Use Cloudflare's Data"
 msgstr ""
 
 #: src/ui/settings/network/dns.rs

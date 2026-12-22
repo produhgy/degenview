@@ -1226,7 +1226,6 @@ dependencies = [
  "objc2-user-notifications 0.3.2",
  "oo7",
  "parquet",
- "pollster",
  "proc-macro2",
  "rcgen",
  "rfd",

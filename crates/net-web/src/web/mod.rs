@@ -12,7 +12,7 @@
 
 pub mod fetch;
 mod socket;
-mod xhr;
+pub mod xhr;
 
 pub use socket::{FeedHandle, WebDialer, WebLink, spawn_feed};
 pub use xhr::Xhr;

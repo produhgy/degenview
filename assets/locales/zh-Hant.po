@@ -26979,3 +26979,27 @@ msgstr "關閉同步後才能變更同步位置。"
 #: src/ui/settings/sync.rs
 msgid "Your DegenView Worker, such as https://degenview.example.workers.dev."
 msgstr "你的 DegenView Worker，例如 https://degenview.example.workers.dev。"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare already has DegenView data"
+msgstr "Cloudflare 中已有 DegenView 資料"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare has {cloud}. This computer has {local}."
+msgstr "Cloudflare 中有 {cloud}。這台電腦有 {local}。"
+
+#: src/ui/settings/sync.rs
+msgid "Use Cloudflare's Data"
+msgstr "使用 Cloudflare 的資料"
+
+#: src/ui/settings/sync.rs
+msgid "Merge keeps everything from both. Using Cloudflare's data replaces this computer's watchlists, layouts and templates after saving a copy you can restore; scripts, alerts, portfolios and paper accounts are always merged."
+msgstr "合併會保留兩邊的所有內容。使用 Cloudflare 的資料會取代這台電腦的自選清單、版面配置和範本，並先儲存一份可還原的副本；腳本、提醒、投資組合和模擬帳戶一律會合併。"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare has no DegenView data yet"
+msgstr "Cloudflare 中還沒有 DegenView 資料"
+
+#: src/ui/settings/sync.rs
+msgid "This computer's data ({data}) will be uploaded so your other devices can have it."
+msgstr "這台電腦的資料（{data}）將被上傳，供你的其他裝置使用。"

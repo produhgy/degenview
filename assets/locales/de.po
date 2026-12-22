@@ -27105,3 +27105,27 @@ msgstr "Schalte die Synchronisation aus, um zu ändern, wohin synchronisiert wir
 #: src/ui/settings/sync.rs
 msgid "Your DegenView Worker, such as https://degenview.example.workers.dev."
 msgstr "Dein DegenView Worker, etwa https://degenview.example.workers.dev."
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare already has DegenView data"
+msgstr "Cloudflare enthält bereits DegenView-Daten"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare has {cloud}. This computer has {local}."
+msgstr "Cloudflare enthält {cloud}. Dieser Computer enthält {local}."
+
+#: src/ui/settings/sync.rs
+msgid "Use Cloudflare's Data"
+msgstr "Cloudflare-Daten verwenden"
+
+#: src/ui/settings/sync.rs
+msgid "Merge keeps everything from both. Using Cloudflare's data replaces this computer's watchlists, layouts and templates after saving a copy you can restore; scripts, alerts, portfolios and paper accounts are always merged."
+msgstr "Beim Zusammenführen bleibt alles von beiden Seiten erhalten. Mit den Cloudflare-Daten werden Watchlists, Layouts und Vorlagen dieses Computers ersetzt, nachdem eine wiederherstellbare Kopie gespeichert wurde; Skripte, Alarme, Portfolios und Paper-Konten werden immer zusammengeführt."
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare has no DegenView data yet"
+msgstr "Cloudflare enthält noch keine DegenView-Daten"
+
+#: src/ui/settings/sync.rs
+msgid "This computer's data ({data}) will be uploaded so your other devices can have it."
+msgstr "Die Daten dieses Computers ({data}) werden hochgeladen, damit deine anderen Geräte sie nutzen können."

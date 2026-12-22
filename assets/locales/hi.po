@@ -27141,3 +27141,27 @@ msgstr "सिंक कहाँ होता है, यह बदलने �
 #: src/ui/settings/sync.rs
 msgid "Your DegenView Worker, such as https://degenview.example.workers.dev."
 msgstr "आपका DegenView Worker, जैसे https://degenview.example.workers.dev."
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare already has DegenView data"
+msgstr "Cloudflare में DegenView का डेटा पहले से है"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare has {cloud}. This computer has {local}."
+msgstr "Cloudflare में: {cloud}। इस कंप्यूटर में: {local}।"
+
+#: src/ui/settings/sync.rs
+msgid "Use Cloudflare's Data"
+msgstr "Cloudflare का डेटा इस्तेमाल करें"
+
+#: src/ui/settings/sync.rs
+msgid "Merge keeps everything from both. Using Cloudflare's data replaces this computer's watchlists, layouts and templates after saving a copy you can restore; scripts, alerts, portfolios and paper accounts are always merged."
+msgstr "मिलाने पर दोनों का सब कुछ रहता है। Cloudflare का डेटा इस्तेमाल करने पर इस कंप्यूटर की वॉचलिस्ट, लेआउट और टेम्पलेट बदल दिए जाते हैं, पर पहले एक कॉपी सहेजी जाती है जिसे आप रीस्टोर कर सकते हैं; स्क्रिप्ट, अलर्ट, पोर्टफ़ोलियो और पेपर खाते हमेशा मिलाए जाते हैं।"
+
+#: src/ui/settings/sync.rs
+msgid "Cloudflare has no DegenView data yet"
+msgstr "Cloudflare में अभी DegenView का कोई डेटा नहीं है"
+
+#: src/ui/settings/sync.rs
+msgid "This computer's data ({data}) will be uploaded so your other devices can have it."
+msgstr "इस कंप्यूटर का डेटा ({data}) अपलोड होगा, ताकि वह आपके दूसरे डिवाइस पर भी मिले।"

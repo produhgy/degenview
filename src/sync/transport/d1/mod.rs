@@ -4,9 +4,9 @@
 //! another `SyncTransport`. It works wherever HTTP does, so Windows, Linux and the browser build
 //! get sync too, against the same data.
 //!
-//! The session below speaks the Worker's JSON over an async [`SyncHttp`]. Commands run one at a
-//! time in the order sent: on a thread of their own on the desktop, on the browser's event loop
-//! in a WebAssembly build.
+//! The session below speaks the Worker's JSON over a blocking [`SyncHttp`]. Commands run one at a
+//! time in the order sent, on a thread of their own: over the app's HTTP agent on the desktop, over
+//! a synchronous XHR in a Web Worker in a WebAssembly build.
 
 use super::{
     AccountStatus, ErrorKind, EventSink, RawRecord, SendFailure, SentDeleted, SentSaved,
@@ -16,9 +16,8 @@ use super::{
 use crate::model::encoding::{base64_decode, base64_encode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::mpsc::{self, Sender};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
@@ -37,13 +36,12 @@ pub struct HttpReply {
     pub body: String,
 }
 
-/// A POST that resolves to the Worker's answer, or why none came (the network, a proxy).
-pub type HttpFuture = Pin<Box<dyn Future<Output = Result<HttpReply, String>>>>;
-
 /// POSTs JSON to the Worker. Credentials are the implementation's: a bearer token on the desktop,
 /// the Cloudflare Access cookie of the page in a browser.
 pub trait SyncHttp: Send + Sync {
-    fn post(&self, url: String, body: String) -> HttpFuture;
+    /// Waits for the answer, or says why none came (the network, a proxy). Called on the
+    /// transport's own thread only.
+    fn post(&self, url: String, body: String) -> Result<HttpReply, String>;
 }
 
 /// Where the Worker is and how to reach it.
@@ -264,17 +262,17 @@ impl Session {
         }
     }
 
-    async fn post(&self, route: &str, body: Value) -> Result<HttpReply, String> {
+    fn post(&self, route: &str, body: Value) -> Result<HttpReply, String> {
         let url = format!(
             "{}/sync/v1/{route}",
             self.config.base_url.trim_end_matches('/')
         );
-        self.config.http.post(url, body.to_string()).await
+        self.config.http.post(url, body.to_string())
     }
 
     /// Posts and reads a JSON answer, or says what went wrong as the engine sees it.
-    async fn call(&self, route: &str, body: Value) -> Result<Value, (ErrorKind, String)> {
-        let result = self.post(route, body).await;
+    fn call(&self, route: &str, body: Value) -> Result<Value, (ErrorKind, String)> {
+        let result = self.post(route, body);
         match &result {
             Ok(reply) if (200..300).contains(&reply.status) => serde_json::from_str(&reply.body)
                 .map_err(|_| (ErrorKind::Unknown, "The sync server sent no JSON.".into())),
@@ -282,7 +280,7 @@ impl Session {
         }
     }
 
-    pub(crate) async fn handle(&mut self, command: TransportCommand, emit: &EventSink) {
+    pub(crate) fn handle(&mut self, command: TransportCommand, emit: &EventSink) {
         match command {
             TransportCommand::Start { engine_state, .. } => {
                 self.state = EngineState::decode(engine_state.as_deref());
@@ -290,7 +288,7 @@ impl Session {
                 emit(TransportEvent::Ready);
             }
             TransportCommand::AccountCheck => {
-                let status = match self.call("account", json!({})).await {
+                let status = match self.call("account", json!({})) {
                     Ok(body) => match body.get("user_hash").and_then(Value::as_str) {
                         Some(hash) => AccountStatus::Available {
                             user_hash: hash.to_owned(),
@@ -308,7 +306,7 @@ impl Session {
                 emit(TransportEvent::Account(status));
             }
             TransportCommand::EnsureZone => {
-                if let Err((kind, message)) = self.call("zone", json!({"op": "ensure"})).await {
+                if let Err((kind, message)) = self.call("zone", json!({"op": "ensure"})) {
                     emit(TransportEvent::Error { kind, message });
                 }
             }
@@ -325,19 +323,17 @@ impl Session {
                     self.staged.push(change);
                 }
             }
-            TransportCommand::Send => self.send_staged(emit).await,
-            TransportCommand::Fetch { id } => self.fetch(id, emit).await,
-            TransportCommand::DeleteZone => {
-                match self.call("zone", json!({"op": "delete"})).await {
-                    Ok(_) => emit(TransportEvent::ZoneDeleted),
-                    Err((kind, message)) => emit(TransportEvent::Error { kind, message }),
-                }
-            }
+            TransportCommand::Send => self.send_staged(emit),
+            TransportCommand::Fetch { id } => self.fetch(id, emit),
+            TransportCommand::DeleteZone => match self.call("zone", json!({"op": "delete"})) {
+                Ok(_) => emit(TransportEvent::ZoneDeleted),
+                Err((kind, message)) => emit(TransportEvent::Error { kind, message }),
+            },
             TransportCommand::Stop => self.staged.clear(),
         }
     }
 
-    async fn send_staged(&mut self, emit: &EventSink) {
+    fn send_staged(&mut self, emit: &EventSink) {
         if self.staged.is_empty() {
             return;
         }
@@ -346,7 +342,7 @@ impl Session {
             "device": self.state.device,
             "changes": staged.iter().map(change_json).collect::<Vec<_>>(),
         });
-        match self.call("send", body).await {
+        match self.call("send", body) {
             Ok(answer) => emit(sent_event(&staged, &answer)),
             Err((kind, message)) => emit(TransportEvent::Sent {
                 saved: Vec::new(),
@@ -368,7 +364,7 @@ impl Session {
 
     /// Fetches page by page. Each page is delivered as it comes; the new position is handed to
     /// the engine (to keep once applied) only when the last page has been delivered.
-    async fn fetch(&mut self, id: u64, emit: &EventSink) {
+    fn fetch(&mut self, id: u64, emit: &EventSink) {
         let catch_up = self.state.token == 0;
         let mut token = self.state.token;
         loop {
@@ -377,7 +373,7 @@ impl Session {
                 "token": token,
                 "catch_up": catch_up,
             });
-            let page = match self.call("fetch", body).await {
+            let page = match self.call("fetch", body) {
                 Ok(page) => page,
                 Err((kind, message)) => {
                     emit(TransportEvent::FetchFailed { id, kind, message });
@@ -450,10 +446,39 @@ impl TransportFactory for D1Factory {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use native::D1Transport;
-#[cfg(target_arch = "wasm32")]
-pub use web::D1Transport;
+/// The transport the sync host holds. Sending a command never blocks: it is queued for a thread
+/// that carries them out in order and answers through the event sink.
+///
+/// The thread is this transport's own on every target. The sync host's worker waits on its
+/// channel and never returns to an event loop, so in a browser nothing async started there
+/// (`spawn_local`, `fetch`) would ever run.
+pub struct D1Transport {
+    commands: Sender<TransportCommand>,
+}
+
+impl D1Transport {
+    pub fn new(config: D1Config, events: EventSink) -> Self {
+        let (commands, queue) = mpsc::channel::<TransportCommand>();
+        let spawned = std::thread::Builder::new()
+            .name("degenview-sync-d1".into())
+            .spawn(move || {
+                let mut session = Session::new(config);
+                while let Ok(command) = queue.recv() {
+                    session.handle(command, &events);
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("DegenView: could not start D1 sync: {error}");
+        }
+        Self { commands }
+    }
+}
+
+impl SyncTransport for D1Transport {
+    fn send(&mut self, command: TransportCommand) {
+        let _ = self.commands.send(command);
+    }
+}
 
 #[cfg(test)]
 mod tests;
