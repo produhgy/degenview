@@ -134,14 +134,29 @@ impl Shelf {
 
     /// Keeps `bytes` under `key`, replacing what was there. Resolves once IndexedDB has it.
     pub async fn put(&self, key: &str, bytes: &[u8]) -> Result<(), Error> {
-        // A copy the JS side owns: a view into shared wasm memory cannot be stored.
-        let copy = Uint8Array::new_with_length(bytes.len() as u32);
-        copy.copy_from(bytes);
-        let request = self
-            .store(IdbTransactionMode::Readwrite)?
-            .put_with_key(&copy.buffer(), &JsValue::from_str(key))
-            .map_err(error)?;
-        finished(&request).await.map(|_| ())
+        self.put_all(&[(key, bytes)]).await
+    }
+
+    /// Keeps every image under its key in one transaction: all of them are kept, or none.
+    pub async fn put_all(&self, images: &[(&str, &[u8])]) -> Result<(), Error> {
+        let store = self.store(IdbTransactionMode::Readwrite)?;
+        let mut requests = Vec::with_capacity(images.len());
+        for (key, bytes) in images {
+            // A copy the JS side owns: a view into shared wasm memory cannot be stored.
+            let copy = Uint8Array::new_with_length(bytes.len() as u32);
+            copy.copy_from(bytes);
+            requests.push(
+                store
+                    .put_with_key(&copy.buffer(), &JsValue::from_str(key))
+                    .map_err(error)?,
+            );
+        }
+        // Requests of one transaction finish in the order they were made, so the last one's answer
+        // is everyone's; an earlier one that fails aborts the rest.
+        match requests.last() {
+            Some(last) => finished(last).await.map(|_| ()),
+            None => Ok(()),
+        }
     }
 
     pub async fn delete(&self, key: &str) -> Result<(), Error> {

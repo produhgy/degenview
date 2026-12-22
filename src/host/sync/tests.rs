@@ -305,6 +305,65 @@ fn a_covered_window_still_receives_changes_and_reports_them_on_its_first_frame_b
     assert!(tables.contains("watchlist"), "{tables:?}");
 }
 
+/// The browser's first builds had no script library: what arrived then was set aside.
+#[test]
+fn scripts_that_arrived_before_there_was_a_library_are_applied_once_there_is_one() {
+    let cloud = MockCloud::new();
+    let a = rig(&cloud, "Mac A");
+    let mut library = ScriptStore::new(
+        a.scripts_dir.join("Scripts"),
+        a.scripts_dir.join("ScriptMetadata"),
+    );
+    let source = "//@version=6\nindicator(\"Mine\")\nplot(close)\n";
+    let script = library
+        .create(
+            "Mine",
+            crate::model::pine::script::ScriptType::Indicator,
+            Some(source),
+            true,
+        )
+        .unwrap();
+    a.set_up(JoinMode::Merge);
+    let name = format!("script.{}", script.id);
+    a.wait("the script in the cloud", |_| cloud.names().contains(&name));
+
+    let store: SharedStore = Arc::new(Mutex::new(Store::open_in_memory().unwrap()));
+    let root = scratch("Page");
+    let page = |scripts: Option<ScriptStore>| Rig {
+        host: SyncHost::new(
+            store.clone(),
+            Some(Arc::new(MockFactory {
+                cloud: cloud.clone(),
+                device: "Page".into(),
+                environment: Ok("Development".into()),
+            })),
+            scripts,
+            root.join("Backups"),
+            Arc::new(|| {}),
+        ),
+        store: store.clone(),
+        scripts_dir: root.clone(),
+    };
+    let without = page(None);
+    without.set_up(JoinMode::Merge);
+    assert_eq!(store.lock().unwrap().inbox_count(&["busy"]).unwrap(), 1);
+    drop(without);
+
+    // Nothing new comes from the cloud; having a library is enough.
+    let library = || ScriptStore::new(root.join("Scripts"), root.join("ScriptMetadata"));
+    let with = page(Some(library()));
+    with.wait("nothing set aside", |_| {
+        store.lock().unwrap().inbox_count(&["busy"]).unwrap() == 0
+    });
+    let arrived = library().all_scripts().unwrap();
+    assert_eq!(arrived.len(), 1);
+    assert_eq!(
+        (&arrived[0].id, arrived[0].source.as_str()),
+        (&script.id, source)
+    );
+    assert!(cloud.names().contains(&name), "and the cloud keeps it");
+}
+
 #[test]
 fn turning_sync_off_keeps_local_data_and_stops_the_worker() {
     let cloud = MockCloud::new();
