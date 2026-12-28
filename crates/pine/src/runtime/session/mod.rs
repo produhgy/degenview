@@ -11,7 +11,7 @@ use super::arrays::Array;
 use super::fast_hash::FastMap;
 use super::state::{AlertEvent, RuntimeState};
 use super::support::{LibraryLinkage, SecurityDataProvider};
-use super::types::{Flow, RuntimeFunction};
+use super::types::{CallKeys, Flow, RuntimeFunction};
 use super::value::RuntimeValue;
 use crate::builtins::random::Generator;
 use crate::compiler::program::{CompiledProgram, InputValue, SymbolInfo};
@@ -110,6 +110,10 @@ pub struct Session {
     pub(crate) request_path: Vec<usize>,
     /// Scratch for the key a `varip` name is kept under, so reading it does not allocate.
     intrabar_key: String,
+    /// The names each call site of a user function keeps its lasting locals under, by site key.
+    call_keys: FastMap<usize, Arc<CallKeys>>,
+    /// The series each `expression[n]` is kept in, by site key.
+    expression_series: FastMap<usize, Arc<str>>,
     /// The arrays a `var` has claimed on the running bar (`slice_claims`).
     pub(crate) slice_claims: slice_claims::SliceClaims,
     /// Set when the script fails at run time: it stays stopped, as in TradingView, until `reset`.
@@ -234,9 +238,9 @@ pub struct Session {
     hooks: Option<Box<Hooks>>,
 }
 
-/// Each of a function's locals with what the variable of that name held when its call began (None:
-/// no such variable), in `RuntimeFunction::saved_order`.
-pub(crate) type SavedNames = Vec<(String, Option<RuntimeValue>)>;
+/// What the variable of each of a function's locals held when its call began (None: no such
+/// variable), in the order of `RuntimeFunction::saved_order`.
+pub(crate) type SavedNames = Vec<Option<RuntimeValue>>;
 
 /// A loop that initializes a `var` runs only until one of its passes reaches the end of the body.
 struct FirstPass {

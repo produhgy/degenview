@@ -77,8 +77,24 @@ impl Session {
         if name == "math.random" {
             return self.random_call(arguments, site, context);
         }
-        let values = self.eval_all(arguments, context)?;
-        Ok(math::call(name, &values, self.mintick))
+        // Nearly every call has one or two operands, which need no list of their own.
+        match arguments {
+            [only] => {
+                let values = [self.eval(&only.value, context)?];
+                Ok(math::call(name, &values, self.mintick))
+            }
+            [first, second] => {
+                let values = [
+                    self.eval(&first.value, context)?,
+                    self.eval(&second.value, context)?,
+                ];
+                Ok(math::call(name, &values, self.mintick))
+            }
+            _ => {
+                let values = self.eval_all(arguments, context)?;
+                Ok(math::call(name, &values, self.mintick))
+            }
+        }
     }
 
     /// `math.random(min, max, seed)`, by position or by name: `min` and `max` default to 0 and 1.

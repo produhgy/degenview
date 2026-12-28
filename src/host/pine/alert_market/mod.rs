@@ -666,7 +666,7 @@ impl Backend for ServiceBackend {
     }
 
     fn page(&self, key: &MarketKey, end: i64) -> Result<Vec<Kline>, ProviderError> {
-        service::chart_series::page(&key.market, key.timeframe, end)
+        service::chart_series::page(&key.market, key.timeframe, end, history::PAGE)
     }
 
     fn pages_back(&self, key: &MarketKey) -> bool {

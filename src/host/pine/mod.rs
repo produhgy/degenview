@@ -47,6 +47,8 @@ use std::time::Duration;
 pub struct KlineSecurityDataProvider {
     hold: SeriesHold,
     backs_off: bool,
+    /// Keeps the series being fetched ahead of the replay ([`Self::fetch_ahead`]) until it ends.
+    ahead: SeriesHold,
     /// The series whose last ask got nothing because their provider refused for asking too often,
     /// each with the refusal.
     unserved: Mutex<HashMap<SecurityKey, ProviderError>>,
@@ -94,6 +96,31 @@ impl KlineSecurityDataProvider {
             hold,
             backs_off: true,
             ..Self::default()
+        }
+    }
+
+    /// Starts fetching, side by side, the other series the replay before this one asked for, when
+    /// `key` is the first this one asks for: a script asks for one after another and waits for
+    /// each. It finds them in the cache, or waits there for the one still on its way, and gets
+    /// just what it would have fetched itself. Only from providers that take requests side by side.
+    fn fetch_ahead(&self, key: &SecurityKey, chart: ChartSpan) {
+        let expected = self.hold.take_expected();
+        if expected.is_empty() {
+            return;
+        }
+        let market_of = |key: &SecurityKey| {
+            let (plain, _) = ticker::split(&key.symbol);
+            Some(resolve_symbol(plain)?.for_timeframe(timeframe_of(key.interval)?))
+        };
+        let first = market_of(key).map(|market| raw_security_key(key, &market));
+        for other in expected {
+            let side_by_side = market_of(&other)
+                .is_some_and(|market| crate::service::pages_at_once(market.source()));
+            if !side_by_side || first.as_ref() == Some(&other) {
+                continue;
+            }
+            let provider = Self::holding(self.ahead.clone());
+            std::thread::spawn(move || provider.fetched(&other, Some(chart)));
         }
     }
 
@@ -498,9 +525,13 @@ impl SecurityDataProvider for KlineSecurityDataProvider {
 
     fn replay_finished(&self) {
         self.hold.settle();
+        self.ahead.release();
     }
 
     fn candles_over(&self, key: &SecurityKey, chart: ChartSpan) -> Option<Vec<Kline>> {
+        if !self.backs_off {
+            self.fetch_ahead(key, chart);
+        }
         self.serve(key, Some(chart))
     }
 

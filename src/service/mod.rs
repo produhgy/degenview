@@ -63,6 +63,12 @@ pub fn request_reach(source: DataSource) -> Option<usize> {
     }
 }
 
+/// Whether `source` fetches the pages of a long request side by side, so that asking for several at
+/// once takes about as long as asking for one.
+pub fn pages_at_once(source: DataSource) -> bool {
+    request_reach(source) == Some(usize::MAX)
+}
+
 /// The venue of `exchange`, with its order book, liquidations and trades.
 pub fn for_exchange(exchange: Exchange) -> &'static dyn ExchangeVenue {
     wiring::venues().exchange(exchange)

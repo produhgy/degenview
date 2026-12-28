@@ -210,6 +210,8 @@ impl Session {
             request_carried: FastMap::default(),
             request_path: Vec::new(),
             intrabar_key: String::new(),
+            call_keys: FastMap::default(),
+            expression_series: FastMap::default(),
             slice_claims: Default::default(),
             halted: None,
             bulk_replay: false,
