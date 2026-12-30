@@ -767,18 +767,19 @@ impl Chart {
         // Near the oldest candle, ahead of the user once, while the scripts on the chart have
         // fewer candles than they are meant to run over, or for a replay that starts further back.
         let short_for_replay = self.replay_wants_older(timeframe, replay_cut);
+        let short_for_scripts = market::history::short_for_scripts(
+            self.chart.runs_scripts()
+                || self
+                    .series_publisher
+                    .as_ref()
+                    .is_some_and(service::chart_series::ChartPublisher::has_readers),
+            self.candles.len(),
+        );
         let wanted = self.older.should_request(
             crate::service::pages_back(self.source, timeframe),
             self.chart.near_oldest_bar()
                 || self.older.untouched()
-                || market::history::short_for_scripts(
-                    self.chart.runs_scripts()
-                        || self
-                            .series_publisher
-                            .as_ref()
-                            .is_some_and(service::chart_series::ChartPublisher::has_readers),
-                    self.candles.len(),
-                )
+                || short_for_scripts
                 || short_for_replay,
             self.candles.len(),
             Instant::now(),
@@ -786,13 +787,18 @@ impl Chart {
         if !wanted {
             return;
         }
+        let count = market::history::page_size(
+            short_for_scripts,
+            crate::service::pages_at_once(self.source),
+            self.candles.len(),
+        );
         let (sender, receiver) = mpsc::channel();
         let (source, symbol) = (self.source, self.symbol.clone());
         let session = self.shown_session;
         let repaint = ctx.clone();
         let asked = self.venue_symbol();
         service::work_queue::submit_for_older(source, &self.symbol, move || {
-            let page = service::chart_series::page(&asked, timeframe, end);
+            let page = service::chart_series::page(&asked, timeframe, end, count);
             let _ = sender.send(page);
             repaint.request_repaint();
         });

@@ -326,7 +326,7 @@ impl Session {
     }
 
     /// Sets a variable, allocating its name only the first time it is seen.
-    fn set_variable(&mut self, name: &str, value: RuntimeValue) {
+    pub(super) fn set_variable(&mut self, name: &str, value: RuntimeValue) {
         match self.working.variables.get_mut(name) {
             Some(slot) => *slot = value,
             None => {

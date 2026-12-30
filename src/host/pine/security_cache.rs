@@ -189,6 +189,8 @@ struct Holding {
     asked: HashMap<SecurityKey, Arc<Entry>>,
     /// What was read before it, by this run or the one it replaces, until [`SeriesHold::settle`].
     inherited: Vec<Arc<Entry>>,
+    /// The series the replay before this one asked for, until they are taken to be fetched ahead.
+    expected: Vec<SecurityKey>,
     /// The run, or one it replaces, asked for a series of the user's own data. It stays set: what
     /// such a run drew or counted may carry those values.
     read_own: bool,
@@ -208,8 +210,14 @@ impl SeriesHold {
     pub fn retire(&self) {
         let mut holding = lock(&self.0);
         let Holding {
-            asked, inherited, ..
+            asked,
+            inherited,
+            expected,
+            ..
         } = &mut *holding;
+        if !asked.is_empty() {
+            *expected = asked.keys().cloned().collect();
+        }
         for (_, entry) in asked.drain() {
             if !inherited.iter().any(|held| Arc::ptr_eq(held, &entry)) {
                 inherited.push(entry);
@@ -238,9 +246,19 @@ impl SeriesHold {
         lock(&self.0).read_own
     }
 
+    /// The series this replay is likely to ask for, as the one before it did. Given once a replay.
+    pub(super) fn take_expected(&self) -> Vec<SecurityKey> {
+        std::mem::take(&mut lock(&self.0).expected)
+    }
+
     /// The run has asked for what it reads: lets go of the rest.
     pub fn settle(&self) {
         lock(&self.0).inherited = Vec::new();
+    }
+
+    /// Lets go of every series.
+    pub(super) fn release(&self) {
+        *lock(&self.0) = Holding::default();
     }
 
     fn keep(&self, key: &SecurityKey, entry: &Arc<Entry>) {
@@ -921,6 +939,17 @@ mod tests {
         assert_eq!(cache.live(), 2);
         other.settle();
         assert_eq!(cache.live(), 1, "only what the new run reads is left");
+    }
+
+    #[test]
+    fn a_replay_expects_the_series_of_the_one_before_it_once() {
+        let (_, hold) = seeded();
+        assert!(hold.take_expected().is_empty(), "nothing ran before it");
+        let next = hold.succeeding();
+        // A run replaced before it asked for anything leaves what it expected to the next.
+        let next = next.succeeding();
+        assert_eq!(next.take_expected(), [key()]);
+        assert!(next.take_expected().is_empty());
     }
 
     #[test]

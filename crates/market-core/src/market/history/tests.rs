@@ -277,3 +277,13 @@ fn own_data_that_only_grew_keeps_its_oldest_candle() {
     let rewritten = refreshed(DataSource::Custom, &held, bars(1..11), true);
     assert_eq!(rewritten.candles, bars(1..11));
 }
+
+#[test]
+fn a_chart_short_for_its_scripts_asks_for_all_missing_pages_at_once() {
+    // From the 500 candles a chart first loads: one request instead of five, for as many candles.
+    assert_eq!(page_size(true, true, 500), 5 * PAGE);
+    assert_eq!(page_size(true, true, 4_999), PAGE);
+    // Scrolling, and a provider that pages one after another, go on page by page.
+    assert_eq!(page_size(false, true, 500), PAGE);
+    assert_eq!(page_size(true, false, 500), PAGE);
+}

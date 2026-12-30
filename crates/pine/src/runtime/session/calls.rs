@@ -1,13 +1,14 @@
 //! Calls: dispatch by route and name, argument binding, collection and method calls, field
 //! access, and invoking the script's own functions.
 
-use super::{INTERNAL_PREFIX, SavedNames, Session, Step};
+use std::sync::Arc;
+
+use super::{SavedNames, Session, Step};
 use crate::builtins::array::Bound;
 use crate::compiler::program::InputValue;
 use crate::compiler::registry;
-use crate::runtime::fast_hash::FastMap;
 use crate::runtime::operators;
-use crate::runtime::types::{RuntimeContext, RuntimeFunction};
+use crate::runtime::types::{CallKeys, RuntimeContext, RuntimeFunction};
 use crate::runtime::user_methods::Supplied;
 use crate::runtime::value::{RefKind, RuntimeValue};
 use crate::syntax::ast::{AssignmentOperator, Expression};
@@ -717,28 +718,26 @@ impl Session {
         }
         let bound = self.bind_parameters(&function, supplied, context)?;
         let prefix = self.site_key(site, context);
-        let stash_key = |local: &str| format!("{INTERNAL_PREFIX}fn:{prefix}:{local}");
+        let keys = self.call_keys_of(&function, prefix);
 
         // What the variables of these names hold, put back when the call ends.
         let saved: SavedNames = function
             .saved_order
             .iter()
-            .map(|local| (local.clone(), self.working.variables.get(local).cloned()))
+            .map(|local| self.working.variables.get(local).cloned())
             .collect();
         // A `var` local this call site has declared resumes with its value; until then it is left
         // unset, which is what makes its declaration initialise it.
-        for local in function.persistent_locals.iter() {
-            match self.working.variables.get(&stash_key(local)).cloned() {
-                Some(value) => {
-                    self.working.variables.insert(local.clone(), value);
-                }
+        for (local, stash) in &keys.persistent {
+            match self.working.variables.get(stash).cloned() {
+                Some(value) => self.set_variable(local, value),
                 None => {
                     self.working.variables.remove(local);
                 }
             }
         }
         for (parameter, value) in bound {
-            self.working.variables.insert(parameter, value);
+            self.set_variable(parameter, value);
         }
 
         let caller_prefix = context.site_prefix;
@@ -747,6 +746,7 @@ impl Session {
         let caller_history_locals = context
             .history_locals
             .replace(function.history_locals.clone());
+        let caller_keys = context.call_keys.replace(Arc::clone(&keys));
         context.site_prefix = prefix;
         context.depth += 1;
         context.scope = function.scope.clone();
@@ -761,7 +761,7 @@ impl Session {
                 range,
                 function.scope.as_deref(),
                 function.declared_at,
-                &saved,
+                (&function.saved_order, &saved),
             );
         }
         let result = self.run(&function.body, context);
@@ -773,15 +773,22 @@ impl Session {
         context.scope = caller_scope;
         context.locals = caller_locals;
         context.history_locals = caller_history_locals;
+        context.call_keys = caller_keys;
 
         // What the call leaves in a local that is read as `local[n]` becomes that call site's next
         // value of the series, one per bar. A local the call did not reach (its block did not run)
         // keeps its last committed value, so `local[n]` is the value as of the bar `n` back.
         if result.is_ok() {
             let bar = self.working.bar_index;
-            for local in function.history_locals.iter() {
-                let key = format!("fn:{prefix}:{local}");
-                let series = self.working.histories.entry(key.clone()).or_default();
+            for (local, key) in &keys.history {
+                if !self.working.histories.contains_key(key) {
+                    self.working
+                        .histories
+                        .insert(key.clone(), Default::default());
+                }
+                let Some(series) = self.working.histories.get_mut(key) else {
+                    continue;
+                };
                 let value = self
                     .working
                     .variables
@@ -789,12 +796,17 @@ impl Session {
                     .or_else(|| series.last())
                     .cloned()
                     .unwrap_or(RuntimeValue::Na);
-                self.reclaim.note(&key, &value);
-                if self.working.local_history_bar.get(&key) == Some(&bar) {
-                    series.replace_last(value);
-                } else {
-                    series.push(value);
-                    self.working.local_history_bar.insert(key, bar);
+                self.reclaim.note(key, &value);
+                match self.working.local_history_bar.get_mut(key) {
+                    Some(last) if *last == bar => series.replace_last(value),
+                    Some(last) => {
+                        series.push(value);
+                        *last = bar;
+                    }
+                    None => {
+                        series.push(value);
+                        self.working.local_history_bar.insert(key.clone(), bar);
+                    }
                 }
             }
         }
@@ -802,47 +814,58 @@ impl Session {
             // Before the locals are put back: what they hold says whether a name is a bool.
             Ok((_, value)) => self.finish_empty(value, function.blank, &function.body),
             Err(error) => {
-                self.restore_saved(saved);
+                self.restore_saved(&function.saved_order, saved);
                 return Err(error);
             }
         };
         // Only a `var` that has been declared has a value to keep: one in a block no call has run
         // yet stays undeclared, which an `na` stored for it would not.
-        for local in function.persistent_locals.iter() {
+        for (local, stash) in &keys.persistent {
             let Some(value) = self.working.variables.get(local).cloned() else {
                 continue;
             };
-            let key = stash_key(local);
             // A `varip` local keeps the value the call left for the next tick of this bar as well.
             if !self.intrabar.is_empty()
-                && let Some(slot) = self.intrabar.get_mut(&key)
+                && let Some(slot) = self.intrabar.get_mut(stash)
             {
                 *slot = value.clone();
             }
-            self.working.variables.insert(key, value);
+            self.set_variable(stash, value);
         }
-        self.restore_saved(saved);
+        self.restore_saved(&function.saved_order, saved);
         Ok(value)
     }
 
+    /// The names the call site `prefix` of `function` keeps its lasting locals under.
+    fn call_keys_of(&mut self, function: &RuntimeFunction, prefix: usize) -> Arc<CallKeys> {
+        if let Some(keys) = self.call_keys.get(&prefix)
+            && keys.are_of(function)
+        {
+            return Arc::clone(keys);
+        }
+        let keys = Arc::new(CallKeys::new(function, prefix));
+        self.call_keys.insert(prefix, Arc::clone(&keys));
+        keys
+    }
+
     /// Puts back what the variables of a finished call's locals held when it began.
-    fn restore_saved(&mut self, saved: SavedNames) {
-        for (local, previous) in saved {
+    fn restore_saved(&mut self, names: &[String], saved: SavedNames) {
+        for (local, previous) in names.iter().zip(saved) {
             if let Some(previous) = previous {
-                self.working.variables.insert(local, previous);
+                self.set_variable(local, previous);
             } else {
-                self.working.variables.remove(&local);
+                self.working.variables.remove(local);
             }
         }
     }
 
-    fn bind_parameters(
+    fn bind_parameters<'f>(
         &mut self,
-        function: &RuntimeFunction,
+        function: &'f RuntimeFunction,
         supplied: Supplied<'_>,
         context: &mut RuntimeContext,
-    ) -> Result<FastMap<String, RuntimeValue>, Diagnostic> {
-        let mut bound = FastMap::default();
+    ) -> Result<Vec<(&'f str, RuntimeValue)>, Diagnostic> {
+        let mut bound = Vec::with_capacity(function.parameters.len());
         match supplied {
             Supplied::Expressions {
                 mut receiver,
@@ -853,23 +876,24 @@ impl Session {
                 let positional: Vec<&crate::syntax::ast::Argument> =
                     arguments.iter().filter(|a| a.name.is_none()).collect();
                 for (i, parameter) in function.parameters.iter().enumerate() {
+                    let slot = parameter.slot.as_str();
                     if i == 0
                         && let Some(value) = receiver.take()
                     {
-                        bound.insert(parameter.slot.clone(), value);
+                        bound.push((slot, value));
                     } else if let Some(named) = arguments
                         .iter()
                         .find(|a| a.name.as_deref() == Some(&parameter.name))
                     {
-                        bound.insert(parameter.slot.clone(), self.eval(&named.value, context)?);
+                        bound.push((slot, self.eval(&named.value, context)?));
                     } else if let Some(argument) =
                         i.checked_sub(offset).and_then(|n| positional.get(n))
                     {
-                        bound.insert(parameter.slot.clone(), self.eval(&argument.value, context)?);
+                        bound.push((slot, self.eval(&argument.value, context)?));
                     } else if let Some(fallback) = &parameter.default_value {
-                        bound.insert(parameter.slot.clone(), self.eval(fallback, context)?);
+                        bound.push((slot, self.eval(fallback, context)?));
                     } else {
-                        bound.insert(parameter.slot.clone(), RuntimeValue::Na);
+                        bound.push((slot, RuntimeValue::Na));
                     }
                 }
             }
@@ -883,6 +907,7 @@ impl Session {
                     }
                 }
                 for (i, parameter) in function.parameters.iter().enumerate() {
+                    let slot = parameter.slot.as_str();
                     let given = match labelled
                         .iter()
                         .position(|(label, _)| label == &parameter.name)
@@ -891,11 +916,11 @@ impl Session {
                         None => positional.get_mut(i).and_then(Option::take),
                     };
                     if let Some(value) = given {
-                        bound.insert(parameter.slot.clone(), value);
+                        bound.push((slot, value));
                     } else if let Some(fallback) = &parameter.default_value {
-                        bound.insert(parameter.slot.clone(), self.eval(fallback, context)?);
+                        bound.push((slot, self.eval(fallback, context)?));
                     } else {
-                        bound.insert(parameter.slot.clone(), RuntimeValue::Na);
+                        bound.push((slot, RuntimeValue::Na));
                     }
                 }
             }

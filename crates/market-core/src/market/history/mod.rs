@@ -101,6 +101,18 @@ pub fn short_for_scripts(runs_scripts: bool, held: usize) -> bool {
     runs_scripts && held < SCRIPT_DEPTH
 }
 
+/// How many candles the next older page of a chart holding `held` asks for. A chart short of what
+/// its scripts run over asks for all of the missing pages at once where the provider fetches them
+/// side by side (`at_once`): every page that arrives makes the chart another history, which each
+/// script starts over on.
+pub fn page_size(short_for_scripts: bool, at_once: bool, held: usize) -> usize {
+    if short_for_scripts && at_once {
+        SCRIPT_DEPTH.saturating_sub(held).div_ceil(PAGE).max(1) * PAGE
+    } else {
+        PAGE
+    }
+}
+
 /// How many of the newest candles a refresh asks for when `held` are on hand and `newest` is the
 /// usual number: all of them where the whole series may have been rewritten.
 pub fn refresh_count(source: DataSource, symbol: &str, held: usize, newest: u32) -> u32 {

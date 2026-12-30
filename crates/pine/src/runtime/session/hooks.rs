@@ -133,7 +133,7 @@ impl Session {
         range: SourceRange,
         scope: Option<&str>,
         declared_at: usize,
-        saved: &[(String, Option<RuntimeValue>)],
+        (names, saved): (&[String], &[Option<RuntimeValue>]),
     ) {
         match self.hooks.as_deref_mut() {
             Some(Hooks::Debug(debug)) => {
@@ -141,7 +141,7 @@ impl Session {
                     &crate::syntax::rename::display_text(call_name),
                     range,
                     scope,
-                    saved.to_vec(),
+                    names.iter().cloned().zip(saved.iter().cloned()).collect(),
                 );
             }
             // A library's offsets belong to another text: its calls are not timed.

@@ -74,6 +74,7 @@ struct Shared {
 
 struct FetchedPage {
     end: i64,
+    count: usize,
     version: changes::Version,
     at: Instant,
     result: Result<Vec<Kline>, ProviderError>,
@@ -218,31 +219,29 @@ pub(super) fn fetch(
     result
 }
 
-/// A page shared by charts and alerts that already have the same earliest candle.
+/// The `count` candles before `end`, shared by charts and alerts that already have the same earliest
+/// candle and ask for as many.
 pub(crate) fn page(
     market: &VenueSymbol,
     timeframe: Timeframe,
     end: i64,
+    count: usize,
 ) -> Result<Vec<Kline>, ProviderError> {
     let shared = find(market, timeframe);
     let mut fetched = lock(&shared.page);
     let version = changes::version_of(market.source(), market.as_str());
     if let Some(answer) = &*fetched
         && answer.end == end
+        && answer.count == count
         && answer.version == version
         && answer.at.elapsed() < SHARED_FETCH
     {
         return answer.result.clone();
     }
-    let result = super::fetch_candles(&CandleRequest::between(
-        market,
-        timeframe,
-        0,
-        end,
-        history::PAGE,
-    ));
+    let result = super::fetch_candles(&CandleRequest::between(market, timeframe, 0, end, count));
     *fetched = Some(FetchedPage {
         end,
+        count,
         version,
         at: Instant::now(),
         result: result.clone(),

@@ -65,6 +65,7 @@ pub(crate) fn evaluate(
     scratch.scope = None;
     scratch.locals = None;
     scratch.history_locals = None;
+    scratch.call_keys = None;
     let offset = frames
         .get(frame)
         .and_then(|f| f.location)

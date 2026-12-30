@@ -9,7 +9,7 @@ use super::{INTERNAL_PREFIX, IntrabarObject, RunError, STRATEGY_SERIES, Session}
 use crate::builtins::array;
 use crate::outputs::drawings::CHART_POINT_TYPE;
 use crate::runtime::arrays::Array;
-use crate::runtime::fast_hash::FastMap;
+use crate::runtime::state::RuntimeState;
 use crate::runtime::types::RuntimeContext;
 use crate::runtime::value::{RefKind, RuntimeValue};
 use crate::strategy::builtins;
@@ -422,74 +422,74 @@ impl Session {
     pub(crate) fn commit_histories(&mut self, bar: Kline, builtins: Vec<(String, RuntimeValue)>) {
         self.mark_parted_slices();
         array::detach_slices(&mut self.working, self.slice_claims.bar().since);
-        let mut series: FastMap<String, RuntimeValue> = FastMap::default();
-        series.insert("open".to_owned(), RuntimeValue::Float(bar.open));
-        series.insert("high".to_owned(), RuntimeValue::Float(bar.high));
-        series.insert("low".to_owned(), RuntimeValue::Float(bar.low));
-        series.insert("close".to_owned(), RuntimeValue::Float(bar.close));
-        series.insert("volume".to_owned(), RuntimeValue::Float(bar.volume));
-        series.insert(
-            "hl2".to_owned(),
-            RuntimeValue::Float((bar.high + bar.low) / 2.0),
-        );
-        series.insert(
-            "hlc3".to_owned(),
-            RuntimeValue::Float((bar.high + bar.low + bar.close) / 3.0),
-        );
-        series.insert(
-            "ohlc4".to_owned(),
-            RuntimeValue::Float((bar.open + bar.high + bar.low + bar.close) / 4.0),
-        );
-        series.insert("time".to_owned(), RuntimeValue::Int(bar.open_time));
-        series.insert(
-            "time_close".to_owned(),
-            RuntimeValue::Int(self.bar_end(&bar)),
-        );
-        series.insert(
-            "bar_index".to_owned(),
-            RuntimeValue::Int(self.working.bar_index),
-        );
+        let mut series = vec![
+            ("open", RuntimeValue::Float(bar.open)),
+            ("high", RuntimeValue::Float(bar.high)),
+            ("low", RuntimeValue::Float(bar.low)),
+            ("close", RuntimeValue::Float(bar.close)),
+            ("volume", RuntimeValue::Float(bar.volume)),
+            ("hl2", RuntimeValue::Float((bar.high + bar.low) / 2.0)),
+            (
+                "hlc3",
+                RuntimeValue::Float((bar.high + bar.low + bar.close) / 3.0),
+            ),
+            (
+                "ohlc4",
+                RuntimeValue::Float((bar.open + bar.high + bar.low + bar.close) / 4.0),
+            ),
+            ("time", RuntimeValue::Int(bar.open_time)),
+            ("time_close", RuntimeValue::Int(self.bar_end(&bar))),
+            ("bar_index", RuntimeValue::Int(self.working.bar_index)),
+        ];
         if self.program.declaration.script_type == crate::compiler::program::ScriptType::Strategy {
-            for name in STRATEGY_SERIES {
-                if let Some(value) = builtins::strategy_value(name, &self.working.broker, bar.close)
-                {
-                    series.insert(name.to_owned(), value);
-                }
-            }
+            series.extend(STRATEGY_SERIES.iter().filter_map(|name| {
+                let value = builtins::strategy_value(name, &self.working.broker, bar.close)?;
+                Some((*name, value))
+            }));
         }
 
-        let mut histories = std::mem::take(&mut self.working.histories);
-        let builtin: HashSet<String> = series.keys().cloned().collect();
-        let own = self
-            .working
-            .variables
-            .iter()
-            .filter(|(name, _)| !builtin.contains(*name))
-            .map(|(name, value)| (name.clone(), value.clone()));
-        for (name, value) in series.into_iter().chain(builtins).chain(own) {
-            if !name.starts_with(INTERNAL_PREFIX) {
-                self.reclaim.note(&name, &value);
-                histories.entry(name).or_default().push(value);
+        let RuntimeState {
+            histories,
+            variables,
+            expression_values,
+            ..
+        } = &mut self.working;
+        let reclaim = &mut self.reclaim;
+        // A name is written out only for the first value of its series, not for every bar's.
+        let mut append = |name: &str, value: RuntimeValue| {
+            if name.starts_with(INTERNAL_PREFIX) {
+                return;
+            }
+            reclaim.note(name, &value);
+            match histories.get_mut(name) {
+                Some(history) => history.push(value),
+                None => histories.entry(name.to_owned()).or_default().push(value),
+            }
+        };
+        for (name, value) in variables.iter() {
+            if !series.iter().any(|(builtin, _)| builtin == name) {
+                append(name, value.clone());
             }
         }
-        let expression_keys: HashSet<String> = histories
-            .keys()
-            .filter(|k| k.starts_with(INTERNAL_PREFIX))
-            .cloned()
-            .chain(self.working.expression_values.keys().cloned())
-            .collect();
-        for key in expression_keys {
-            let value = self
-                .working
-                .expression_values
-                .get(&key)
-                .cloned()
-                .unwrap_or(RuntimeValue::Na);
-            self.reclaim.note(&key, &value);
+        for (name, value) in series {
+            append(name, value);
+        }
+        for (name, value) in builtins {
+            append(&name, value);
+        }
+        // An expression the bar did not reach has no value on it.
+        for (key, history) in histories.iter_mut() {
+            if key.starts_with(INTERNAL_PREFIX) {
+                let value = expression_values.remove(key).unwrap_or(RuntimeValue::Na);
+                reclaim.note(key, &value);
+                history.push(value);
+            }
+        }
+        // What is left has its first value.
+        for (key, value) in expression_values.drain() {
+            reclaim.note(&key, &value);
             histories.entry(key).or_default().push(value);
         }
-        self.working.histories = histories;
-        self.working.expression_values.clear();
     }
 
     pub(super) fn budget(&mut self) -> Result<(), Diagnostic> {

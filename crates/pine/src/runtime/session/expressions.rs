@@ -13,6 +13,8 @@ use crate::syntax::ast::{
 };
 use crate::syntax::rename;
 use crate::{Diagnostic, DiagnosticCategory, SourceRange};
+use std::sync::Arc;
+
 use crate::{builtins::array, builtins::market_values, strategy::builtins};
 
 /// `(minmove, pricescale)` with `minmove / pricescale = mintick`: the scale is the smallest power of
@@ -490,6 +492,15 @@ impl Session {
         Ok(RuntimeValue::Bool(rhs))
     }
 
+    /// The series an `expression[n]` at `site` is kept in.
+    fn expression_key(&mut self, site: usize) -> Arc<str> {
+        Arc::clone(
+            self.expression_series
+                .entry(site)
+                .or_insert_with(|| format!("{INTERNAL_PREFIX}expr:{site}").into()),
+        )
+    }
+
     fn eval_history(
         &mut self,
         base: &Expression,
@@ -517,31 +528,33 @@ impl Session {
         if i == 0 {
             return self.eval(base, context);
         }
-        let key = match base {
+        let expression_key;
+        let key: &str = match base {
             // A local of the running function that the body reads a history of keeps one series per
             // call site, because the local itself is gone between calls.
-            Expression::Identifier(name, _)
-                if context
-                    .history_locals
-                    .as_ref()
-                    .is_some_and(|locals| locals.contains(name)) =>
-            {
-                format!("fn:{}:{name}", context.site_prefix)
-            }
-            Expression::Identifier(name, _) => name.clone(),
+            Expression::Identifier(name, _) => context
+                .call_keys
+                .as_ref()
+                .and_then(|keys| keys.series_of(name))
+                .unwrap_or(name),
             _ => {
-                let key = format!(
-                    "{INTERNAL_PREFIX}expr:{}",
-                    self.site_key(range.start.offset, context)
-                );
+                expression_key = self.expression_key(self.site_key(range.start.offset, context));
                 let value = self.eval(base, context)?;
-                self.reclaim.name_expression(&key, range.start.offset);
-                self.working.expression_values.insert(key.clone(), value);
-                key
+                self.reclaim
+                    .name_expression(&expression_key, range.start.offset);
+                match self.working.expression_values.get_mut(&*expression_key) {
+                    Some(slot) => *slot = value,
+                    None => {
+                        self.working
+                            .expression_values
+                            .insert(expression_key.to_string(), value);
+                    }
+                }
+                &expression_key
             }
         };
         let i = i as usize;
-        let past = match self.working.histories.get(&key) {
+        let past = match self.working.histories.get(key) {
             Some(history) if i <= history.len() => history[history.len() - i].clone(),
             _ => RuntimeValue::Na,
         };
@@ -561,7 +574,7 @@ impl Session {
             _ => self
                 .working
                 .expression_values
-                .get(&key)
+                .get(key)
                 .cloned()
                 .unwrap_or(RuntimeValue::Na),
         };
