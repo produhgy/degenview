@@ -11,12 +11,13 @@
 #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 pub mod page_files;
 pub mod registry;
+pub mod saved;
 
 use crate::clock::now_ms;
 use crate::i18n::tr;
 use crate::model::pine::script::{
-    CompileStatus, LocalScript, ScriptCompileRecord, ScriptDraft, ScriptId, ScriptType,
-    ScriptVersion,
+    CompileStatus, LocalScript, SavedScript, ScriptCompileRecord, ScriptDraft, ScriptId,
+    ScriptType, ScriptVersion,
 };
 use crate::model::pine::script_name::{self, EmptyName, FILE_EXTENSION};
 use degenview_pine::compiler;
@@ -31,7 +32,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-pub const COMPILER_VERSION: &str = "pine-local-13";
+pub const COMPILER_VERSION: &str = "pine-local-17";
 #[cfg(target_os = "macos")]
 pub const ID_ATTRIBUTE: &str = "es.nico.degenview.script-id";
 const MAX_REVISIONS: usize = 100;
@@ -203,7 +204,7 @@ impl ScriptStore {
         self.write_record(&Record::of(&script))?;
         self.metadata.insert(id, script.clone());
         self.save_index()?;
-        self.publish_libraries();
+        self.publish();
         Ok(script)
     }
 
@@ -415,7 +416,15 @@ impl ScriptStore {
         self.metadata.insert(id.to_owned(), script.clone());
         self.save_index()?;
         self.prune_revisions(id, MAX_REVISIONS);
-        self.publish_libraries();
+        self.publish();
+        // A chart goes on running what it has while the saved source cannot run.
+        if status != CompileStatus::Error {
+            saved::note(SavedScript {
+                id: script.id.clone(),
+                name: script.name.clone(),
+                source: script.source.clone(),
+            });
+        }
         Ok(script)
     }
 
@@ -444,7 +453,7 @@ impl ScriptStore {
         self.write_record(&Record::of(&script))?;
         self.metadata.insert(id.to_owned(), script.clone());
         self.save_index()?;
-        self.publish_libraries();
+        self.publish();
         Ok(script)
     }
 
@@ -525,7 +534,8 @@ impl ScriptStore {
         self.metadata.remove(id);
         self.file_names.remove(id);
         self.save_index()?;
-        self.publish_libraries();
+        saved::forget(id);
+        self.publish();
         Ok(())
     }
 
@@ -652,13 +662,15 @@ impl ScriptStore {
         if index_changed {
             self.save_index()?;
         }
-        self.publish_libraries();
+        self.publish();
         Ok(())
     }
 
-    fn publish_libraries(&self) {
+    fn publish(&self) {
         let scripts: Vec<LocalScript> = self.metadata.values().cloned().collect();
+        // Libraries first: the other scripts may import them.
         LibraryRegistry::publish(&scripts);
+        saved::publish(&scripts);
     }
 
     // MARK: Files

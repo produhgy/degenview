@@ -41,5 +41,14 @@ pub fn run_changing(
     degenview_net_web::feed::run_changing(WebDialer, session, changes, shutdown, on_link, on_text);
 }
 
+/// One exchange over a connection of its own (`degenview_net_web::feed::converse`).
+pub fn converse(
+    session: &Session,
+    deadline: std::time::Duration,
+    hear: &mut dyn FnMut(&str) -> bool,
+) -> Result<(), degenview_net_web::feed::Unanswered> {
+    degenview_net_web::feed::converse(WebDialer, session, deadline, hear)
+}
+
 // Raw TCP sockets: present so their callers build, refused at run time by `dial` (no TCP in a page).
 pub use super::ws_native::{Health, Route, configure, dial, set_read_timeout};

@@ -159,6 +159,11 @@ impl ReplayState {
         self.date_sheet.is_open()
     }
 
+    /// Whether the replay waits for the bars of another market or timeframe.
+    pub(super) fn is_rebasing(&self) -> bool {
+        self.rebase
+    }
+
     /// A timeframe changed, on `reloaded` alone or (`None`) on every chart. A replay that has a
     /// session and steps through one of them waits for the new bars and then moves onto them
     /// (`tick_replay`); another chart's change leaves it alone.
@@ -371,7 +376,8 @@ impl ChartWorkspace {
         self.replay.last_step = Instant::now();
     }
 
-    pub(super) fn tick_replay(&mut self) {
+    /// Moves a replay that waits for new bars onto them, once they are here.
+    pub(super) fn settle_replay(&mut self) {
         if self.replay.rebase {
             if self.replay.engine.session.is_none() {
                 self.replay.rebase = false;
@@ -379,6 +385,10 @@ impl ChartWorkspace {
                 self.finish_replay_rebase();
             }
         }
+    }
+
+    pub(super) fn tick_replay(&mut self) {
+        self.settle_replay();
         if self.replay.rebase || self.replay.engine.status != ReplayStatus::Playing {
             return;
         }
@@ -392,6 +402,24 @@ impl ChartWorkspace {
             self.replay.last_step = Instant::now();
             self.replay.engine.step_forward();
         }
+    }
+
+    /// The grid of the bars the replay bar names, when they are days or longer: those the replay
+    /// steps through, whichever chart has the focus.
+    fn replay_daily(&self) -> Option<Grid> {
+        match self.replay.source {
+            Some(source) if self.replay.engine.session.is_some() => {
+                (!source.timeframe.is_intraday()).then_some(source.grid)
+            }
+            _ => self.focused_daily(),
+        }
+    }
+
+    /// The focused chart's grid when its bars are days or longer, for a replay started on it.
+    fn focused_daily(&self) -> Option<Grid> {
+        let id = self.resolved_focused_id()?;
+        let chart = self.charts.iter().find(|chart| chart.id == id)?;
+        (!chart.timeframe_in(self.shared_timeframe).is_intraday()).then(|| chart.grid())
     }
 
     pub(super) fn focused_chart_data(&self) -> (String, Vec<i64>) {
@@ -446,6 +474,7 @@ impl ChartWorkspace {
     pub(super) fn show_replay_bar(&mut self, ui: &mut egui::Ui) {
         let available = [ReplayInterval::Automatic, ReplayInterval::ChartBar];
         let input = ReplayBarInput {
+            daily: self.replay_daily(),
             engine: &self.replay.engine,
             is_preparing: self.replay.rebase,
             notice: None,
@@ -484,7 +513,8 @@ impl ChartWorkspace {
                 ReplayBarAction::RandomBar => self.start_replay_random(),
                 ReplayBarAction::ChooseDate => {
                     let timeline = self.replay_timeline();
-                    self.replay.date_sheet.open(&timeline);
+                    let daily = self.focused_daily();
+                    self.replay.date_sheet.open(&timeline, daily);
                 }
                 ReplayBarAction::DismissNotice => {}
             }
@@ -514,6 +544,30 @@ mod tests {
             .map(|n| candle(1_000 + n * 100, 100.0 + n as f64))
             .collect();
         (workspace, chart_id)
+    }
+
+    #[test]
+    fn the_replay_bar_names_the_bars_replayed_whichever_chart_has_the_focus() {
+        let (mut workspace, source) = rig();
+        let ctx = egui::Context::default();
+        let other = workspace
+            .add_chart_for(&InstrumentId::new(DataSource::Binance, "ETHUSDT"), &ctx)
+            .chart_id;
+        for chart in &mut workspace.charts {
+            chart.own_timeframe = Some(if chart.id == source {
+                Timeframe::DAY_1
+            } else {
+                Timeframe::HOUR_1
+            });
+        }
+        workspace
+            .replay_command(ReplayCommand::Start {
+                chart_id: Some(source),
+                at: ReplayStart::First,
+            })
+            .unwrap();
+        workspace.focus_chart(other);
+        assert!(workspace.replay_daily().is_some());
     }
 
     #[test]

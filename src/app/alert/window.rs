@@ -3,7 +3,7 @@
 use super::fx::SharedFxRates;
 use super::registration::AlertRegistration;
 use crate::app::AppAction;
-use crate::app::window::{raise_viewport, settings_viewport_id};
+use crate::app::window::{keep_live, raise_viewport, settings_viewport_id};
 use crate::clock::now_ms;
 use crate::host::alert::AlertHost;
 use crate::host::pine::subscription::PineSubscriptionHost;
@@ -182,7 +182,7 @@ fn show_script_editor_window(ui: &mut egui::Ui, env: &AlertsWindowEnv) {
 ///
 /// Only the UI thread takes the window state. Release the store before invoking an editor, which
 /// can read the store while it draws the symbol picker.
-fn show(ui: &mut egui::Ui, env: &AlertsWindowEnv) {
+pub(super) fn show(ui: &mut egui::Ui, env: &AlertsWindowEnv) {
     if ui.input(|input| input.viewport().close_requested()) {
         env.window.open.store(false, Ordering::Release);
         if let Ok(store) = env.store.lock()
@@ -192,6 +192,8 @@ fn show(ui: &mut egui::Ui, env: &AlertsWindowEnv) {
         }
         return;
     }
+    // Alerts load, fire and fail, and their prices move, on threads that know no window.
+    keep_live(ui.ctx());
     let store = lock(&env.store);
     if let Ok(mut host) = env.alert_host.lock() {
         let focused = ui.input(|input| input.viewport().focused.unwrap_or(false));
@@ -247,7 +249,7 @@ fn show(ui: &mut egui::Ui, env: &AlertsWindowEnv) {
             muted: &muted,
             sync_enabled,
             now_ms: now_ms(),
-            utc_offset_secs: crate::service::system::timezone::local_utc_offset_secs(now_ms()),
+            utc_offset: crate::model::timezone::effective_offset_secs,
         };
         ui.add_enabled_ui(!editor_open, |ui| {
             center::show(ui, &mut window.center, &input)
@@ -333,6 +335,11 @@ fn show(ui: &mut egui::Ui, env: &AlertsWindowEnv) {
                 }
             }
             AlertCenterAction::DismissError => window.action_error = None,
+            // The Windows note names Windows Settings; DegenView's own page has no way there.
+            AlertCenterAction::OpenNotificationSettings if cfg!(windows) => {
+                crate::platform::open_notification_settings();
+            }
+            // On macOS the Notifications page shows the permission and leads to System Settings.
             AlertCenterAction::OpenNotificationSettings => {
                 if let Ok(mut host) = env.settings_host.lock() {
                     if host.is_open() {
@@ -576,6 +583,7 @@ fn open_script_settings(ctx: &egui::Context, env: &AlertsWindowEnv, source: Opti
         Some(DataSource::Oanda) => host.open_oanda(),
         Some(DataSource::Tiingo) => host.open_tiingo(),
         Some(DataSource::Bitpanda) => host.open_bitpanda(),
+        Some(DataSource::TwelveData) => host.open_twelvedata(),
         Some(_) => host.set_open(true),
     }
 }

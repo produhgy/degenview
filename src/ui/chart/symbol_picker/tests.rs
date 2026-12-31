@@ -3,11 +3,16 @@ use crate::model::portfolio::card::CardKind;
 use crate::model::watchlist::quote::Freshness;
 use crate::service::discovery::coin_index::CoinIndex;
 use crate::service::discovery::names::Listed;
+use crate::service::watchlist_quotes::{
+    Config, QuoteAccess, QuoteProvider, Supply, WatchlistQuoteBook, WatchlistQuoteCoordinator,
+};
 use crate::ui::render_tests::{Screen, gallery_dir};
 use degenview_market::error::{ErrorKind, ProviderError};
 use degenview_market::ports::http;
 use degenview_market::venue::options::{OptionChain, OptionQuote};
+use degenview_market::venue::quotes::{Outcome, QuoteRequest};
 use degenview_market::venue::search::EventInfo;
+use degenview_market_core::Listing;
 use degenview_market_core::calendar::civil_from_days;
 use degenview_market_core::market::option;
 use degenview_market_core::{Kline, Timeframe};
@@ -70,6 +75,10 @@ fn stub_search(source: DataSource, query: &str) -> Result<Vec<SearchResult>, Pro
         (Alpaca, _) => Err(ProviderError::new(Alpaca, ErrorKind::MissingKey)),
         (DataSource::Oanda, "eurusd") => Ok(vec![pair(DataSource::Oanda, "EUR_USD", "EUR", "USD")]),
         (DataSource::Oanda, _) => Err(ProviderError::new(DataSource::Oanda, ErrorKind::MissingKey)),
+        (DataSource::Ibkr, _) => Err(ProviderError::new(
+            DataSource::Ibkr,
+            ErrorKind::NotListening,
+        )),
         (DataSource::Polymarket, "fed") => Ok(vec![
             chance(DataSource::Polymarket, "Fed decision", "Cut", Some(0.2)),
             chance(DataSource::Polymarket, "Fed decision", "Hold", Some(0.7)),
@@ -511,6 +520,21 @@ fn the_arrows_move_the_highlight_and_wrap() {
 }
 
 #[test]
+fn a_search_started_by_typing_on_the_chart_goes_on_and_return_replaces() {
+    let mut rig = Rig::new(1100.0, "");
+    rig.picker.open_typed("e");
+    rig.settle();
+    rig.frame(vec![egui::Event::Text("th".to_owned())]);
+    rig.settle();
+    assert_eq!(rig.picker.query(), "eth");
+    let output = rig.frame(vec![press(Key::Enter, Modifiers::NONE)]);
+    let Some(Output::Replace(result)) = output else {
+        panic!("expected a replace, got {output:?}");
+    };
+    assert_eq!(result.symbol, "ETHUSDT");
+}
+
+#[test]
 fn return_replaces_with_the_highlighted_market_and_closes() {
     let mut rig = Rig::new(1100.0, "btc");
     rig.key(Key::ArrowDown, Modifiers::NONE);
@@ -865,7 +889,7 @@ fn the_source_chosen_for_a_stock_lists_its_chain() {
     rig.picker.set_scope(Scope::Options);
     assert_eq!(
         rig.picker.scope.venues(),
-        [DataSource::Alpaca, DataSource::Yahoo]
+        [DataSource::Alpaca, DataSource::Yahoo, DataSource::Ibkr]
     );
     // Before anything is typed the stocks are the keyless source's, unless another is chosen.
     rig.settle();
@@ -962,13 +986,13 @@ fn a_missing_alpaca_key_is_a_card_with_a_settings_button_not_a_hint() {
 #[test]
 fn a_missing_oanda_login_prompts_only_where_oanda_is_the_venue() {
     // On the broad All tab the missing Oanda login is not the empty state: the ordinary
-    // no-results message stays, naming every venue searched.
+    // no-results message stays, naming the venues that did search.
     let mut rig = Rig::new(1100.0, "");
     rig.type_text("zzz");
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Moscow Exchange, Tiingo, Oanda, biquote, and Deriv."),
+            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, BingX, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Yahoo Finance, Vietcap, Moscow Exchange, Tiingo, Twelve Data, biquote, and Deriv."),
         "{shown:?}"
     );
     assert!(
@@ -999,7 +1023,7 @@ fn a_missing_oanda_login_prompts_only_where_oanda_is_the_venue() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "Nothing matches “zzz”. Searched: Yahoo Finance, Tiingo, Oanda, and biquote."),
+            == "Nothing matches “zzz”. Searched: Yahoo Finance, Tiingo, Twelve Data, and biquote."),
         "{shown:?}"
     );
 
@@ -1012,6 +1036,18 @@ fn a_missing_oanda_login_prompts_only_where_oanda_is_the_venue() {
     let listing = rig.picker.listing(&ctx);
     let notice = rig.picker.notice(&listing, &lookup).expect("a notice");
     assert_eq!(notice.settings, Some(SettingsPage::Oanda));
+    // It was not searched, so the list says that rather than that nothing matches there.
+    let shown = texts(&mut rig);
+    assert!(
+        shown
+            .iter()
+            .any(|text| text == "Oanda could not be searched"),
+        "{shown:?}"
+    );
+    assert!(
+        !shown.iter().any(|text| text.contains("Searched:")),
+        "{shown:?}"
+    );
 }
 
 #[test]
@@ -1561,20 +1597,22 @@ fn the_empty_indices_tab_lists_every_index_that_is_known_under_its_own_caption()
         rig.heads(),
         [
             "US indices",
+            "Indian indices",
             "Crypto market cap",
             "Vietnam indices",
             "Synthetic indices"
         ]
     );
     let names = rig.names();
-    assert_eq!(names.len(), 11 + 6 + 6 + 52, "{names:?}");
-    assert_eq!(names[11], "TOTAL — Crypto Total Market Cap");
+    assert_eq!(names.len(), 11 + 2 + 8 + 6 + 52, "{names:?}");
+    assert_eq!(names[11], "^NSEI — Nifty 50");
+    assert_eq!(names[13], "TOTAL — Crypto Total Market Cap");
     assert!(names.contains(&"BTC.D — Bitcoin Dominance".to_owned()));
     assert!(names.contains(&"VNINDEX — VN-Index".to_owned()));
     // The caps are one provider's: narrowed to it, they stand alone under their own caption.
     rig.picker.set_venue(Some(DataSource::CryptoCap));
     assert_eq!(rig.heads(), ["Crypto market cap"]);
-    assert_eq!(rig.names().len(), 6);
+    assert_eq!(rig.names().len(), 8);
     // Vietcap's boards stand alone the same way, narrowed to it.
     rig.picker.set_venue(Some(DataSource::Vci));
     assert_eq!(rig.heads(), ["Vietnam indices"]);
@@ -1588,7 +1626,7 @@ fn the_empty_indices_tab_lists_every_index_that_is_known_under_its_own_caption()
     rig.picker.set_scope(Scope::Stocks);
     rig.settle();
     assert!(!rig.names().iter().any(|name| name.starts_with("TOTAL")));
-    // Its box is empty to popular markets (or recent picks), not to a headed list of the six.
+    // Its box is empty to popular markets (or recent picks), not to a headed list of the eight.
     rig.picker.set_scope(Scope::Crypto);
     rig.settle();
     assert_eq!(rig.heads(), ["Popular"]);
@@ -1943,7 +1981,7 @@ fn a_venue_nothing_serves_is_named_and_the_symbol_searched_everywhere() {
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "POLONIEX isn't supported. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Moscow Exchange, Tiingo, Oanda, biquote, and Deriv."),
+            == "POLONIEX isn't supported. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, BingX, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Yahoo Finance, Vietcap, Moscow Exchange, Tiingo, Twelve Data, biquote, and Deriv."),
         "{shown:?}"
     );
     assert!(
@@ -1955,12 +1993,14 @@ fn a_venue_nothing_serves_is_named_and_the_symbol_searched_everywhere() {
 
 #[test]
 fn a_plain_miss_lists_the_venues_that_were_searched() {
+    // Not Alpaca and Oanda, which have no key here, nor Interactive Brokers, whose program is
+    // not running.
     let mut rig = Rig::new(1100.0, "");
     rig.type_text("zzz");
     let shown = texts(&mut rig);
     assert!(
         shown.iter().any(|text| text
-            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Alpaca, Yahoo Finance, Vietcap, Moscow Exchange, Tiingo, Oanda, biquote, and Deriv."),
+            == "Nothing matches “zzz”. Searched: Binance, Coinbase, OKX, Kraken, Bybit, Bitget, KuCoin, BingX, Gate.io, MEXC, Bitvavo, Bitstamp, Bitpanda, Robinhood, Hyperliquid, CRYPTOCAP, DEXScreener, CoinGecko, Yahoo Finance, Vietcap, Moscow Exchange, Tiingo, Twelve Data, biquote, and Deriv."),
         "{shown:?}"
     );
     rig.picker.set_venue(Some(DataSource::Coinbase));
@@ -2388,12 +2428,18 @@ fn the_venue_menu_names_its_categories_only_when_there_are_several() {
 }
 
 #[test]
-fn yahoos_futures_are_listed_under_futures_and_its_pairs_under_forex() {
+fn listed_futures_are_under_futures_and_yahoos_pairs_under_forex() {
     let gold = SearchResult::new(DataSource::Yahoo, "GC=F — Gold", "GC=F");
     let euro = SearchResult::new(DataSource::Yahoo, "EURUSD=X — Euro / US Dollar", "EURUSD=X");
     let stock = SearchResult::new(DataSource::Yahoo, "AAPL — Apple Inc.", "AAPL");
     let index = SearchResult::new(DataSource::Yahoo, "^GSPC — S&P 500", "^GSPC");
+    let vn30 = SearchResult::new(
+        DataSource::Vci,
+        "VN30F1M — VN30 Futures, 1st month",
+        "VN30F1M",
+    );
     for (result, own, other) in [
+        (&vn30, Scope::Futures, Scope::Forex),
         (&gold, Scope::Futures, Scope::Forex),
         (&euro, Scope::Forex, Scope::Futures),
     ] {
@@ -2404,15 +2450,19 @@ fn yahoos_futures_are_listed_under_futures_and_its_pairs_under_forex() {
         assert!(!Scope::Indices.shows(result));
         assert!(!Scope::Crypto.shows(result));
     }
-    // The stocks and the indices stay off the tabs Yahoo's futures and pairs are on.
+    // The stocks and the indices stay off the tabs the futures and pairs are on.
     for tab in [Scope::Forex, Scope::Futures] {
         assert!(!tab.shows(&stock) && !tab.shows(&index));
     }
     assert!(Scope::Stocks.shows(&stock) && Scope::Indices.shows(&index));
-    // Only Yahoo has futures here: a forex source's markets are never listed under them.
+    // Only Yahoo and Vietcap have futures here: a forex source's markets are never listed there.
     let oanda = SearchResult::new(DataSource::Oanda, "XAU_USD", "XAU_USD");
     assert!(!Scope::Futures.shows(&oanda));
-    assert_eq!(Scope::Futures.venues(), [DataSource::Yahoo]);
+    assert_eq!(
+        Scope::Futures.venues(),
+        [DataSource::Yahoo, DataSource::Vci]
+    );
+    assert_eq!(search::hit_kind(&vn30), "Futures");
     assert_eq!(search::hit_kind(&gold), "Futures");
     assert_eq!(search::hit_kind(&euro), "Forex");
     assert_eq!(search::hit_kind(&stock), "Stock");
@@ -2440,7 +2490,7 @@ fn the_forex_tab_offers_yahoos_currency_pairs_while_the_box_is_empty() {
 }
 
 #[test]
-fn the_futures_tab_offers_yahoos_futures_only_while_the_box_is_empty() {
+fn the_futures_tab_offers_the_known_futures_only_while_the_box_is_empty() {
     let mut rig = Rig::new(1100.0, "");
     rig.picker.set_scope(Scope::Futures);
     rig.settle();
@@ -2453,7 +2503,14 @@ fn the_futures_tab_offers_yahoos_futures_only_while_the_box_is_empty() {
     assert_eq!(names.len(), futures, "{names:?}");
     assert!(names.iter().any(|name| name == "GC=F — Gold"), "{names:?}");
     assert!(names.iter().any(|name| name == "ZC=F — Corn"), "{names:?}");
-    assert!(names.iter().all(|name| name.contains("=F")), "{names:?}");
+    let vietnam = "VN30F1M — VN30 Futures, 1st month";
+    assert!(names.iter().any(|name| name == vietnam), "{names:?}");
+    assert!(
+        names
+            .iter()
+            .all(|name| name.contains("=F") || name.starts_with("VN")),
+        "{names:?}"
+    );
 }
 
 #[test]
@@ -2559,4 +2616,53 @@ fn a_picker_opened_from_a_sheet_lies_over_it_though_the_layer_is_older() {
         kit::sheet::window_id(ctx, egui::Id::unique("symbol_picker")),
     );
     assert_eq!(ctx.layer_id_at(centre), Some(picker));
+}
+
+/// Pine Studio and a script alert have no workspace to price the highlighted market for them.
+#[test]
+fn a_scripts_picker_asks_for_the_price_of_the_highlighted_market() {
+    let book = WatchlistQuoteBook::default();
+    let coordinator = WatchlistQuoteCoordinator::with_provider(
+        book.clone(),
+        Arc::new(|| {}),
+        Arc::new(NoPrices),
+        Config::default(),
+    );
+    let mut rig = Rig::new(800.0, "btc");
+    rig.picker.open_for_script("BTCUSDT", None);
+    rig.settle();
+    install_quotes(
+        &rig.screen.ctx,
+        QuoteAccess {
+            book,
+            coordinator: coordinator.clone(),
+        },
+    );
+
+    let picker = &mut rig.picker;
+    rig.screen.run(Vec::new(), |ui| {
+        picker.show_for_script(ui.ctx());
+    });
+
+    assert!(coordinator.has_subscriptions());
+}
+
+struct NoPrices;
+
+impl QuoteProvider for NoPrices {
+    fn supply(&self, _: Listing) -> Supply {
+        Supply::None
+    }
+
+    fn quotes(&self, _: Listing, _: &[QuoteRequest]) -> Result<Outcome, ProviderError> {
+        Ok(Outcome::default())
+    }
+
+    fn batch_size(&self, _: Listing) -> usize {
+        1
+    }
+
+    fn resolve_chain(&self, _: DataSource, _: &str) -> Option<String> {
+        None
+    }
 }

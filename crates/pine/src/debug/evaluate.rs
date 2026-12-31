@@ -63,7 +63,6 @@ pub(crate) fn evaluate(
     scratch.site_prefix = 0;
     scratch.depth = 0;
     scratch.scope = None;
-    scratch.locals = None;
     scratch.history_locals = None;
     scratch.call_keys = None;
     let offset = frames

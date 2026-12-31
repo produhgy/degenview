@@ -15,6 +15,7 @@ export interface Env extends LargeAssetsEnv {
   OANDA_TOKEN?: string;
   CMC_KEY?: string;
   TIINGO_TOKEN?: string;
+  TWELVEDATA_KEY?: string;
   BITPANDA_KEY?: string;
   /** The storage thread's D1 database for /sync/v1. */
   DB?: D1Database;

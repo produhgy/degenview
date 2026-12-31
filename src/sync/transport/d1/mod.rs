@@ -134,6 +134,7 @@ fn wire_record(value: &Value) -> Option<RawRecord> {
         modified_ms: value.get("modified_ms")?.as_i64()?,
         payload: base64_decode(value.get("payload")?.as_str()?)?,
         system_fields: tag_bytes(value.get("tag")?.as_i64()?),
+        server_modified_ms: None,
     })
 }
 
@@ -189,6 +190,7 @@ fn sent_event(staged: &[StagedChange], body: &Value) -> TransportEvent {
             outbox_seq: seq,
             name: name.to_owned(),
             system_fields: tag_bytes(tag),
+            server_modified_ms: None,
         });
     }
     for item in list("deleted") {
@@ -477,6 +479,11 @@ impl D1Transport {
 impl SyncTransport for D1Transport {
     fn send(&mut self, command: TransportCommand) {
         let _ = self.commands.send(command);
+    }
+
+    /// The Worker's change tags are random and carry no time: revisions tell versions apart.
+    fn server_modified(&self, _system_fields: &[u8]) -> Option<i64> {
+        None
     }
 }
 

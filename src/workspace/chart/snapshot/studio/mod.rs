@@ -205,6 +205,7 @@ impl ChartWorkspace {
             config: session.config,
             max_px: output.preview_pixels,
             coarse: output.interacting,
+            theme: crate::ui::theme::worn(),
         });
         self.tick_previews(ctx, &mut session);
         self.snapshot.studio = Some(session);
@@ -371,7 +372,7 @@ impl ChartWorkspace {
             }
         };
         let now = now_ms();
-        let offset = timezone::local_utc_offset_secs(now);
+        let offset = crate::model::timezone::effective_offset_secs(now);
         let headline = session.capture.headline();
         let timeframe =
             headline.map_or_else(String::new, |chart| chart.timeframe().label().to_owned());

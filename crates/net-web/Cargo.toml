@@ -11,6 +11,8 @@ publish = false
 [dependencies]
 degenview-market.workspace = true
 degenview-market-core.workspace = true
+# BingX compresses every message its sockets send (`Keepalive::Gzipped`).
+flate2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 # `Instant` that works in a browser (std's panics on wasm32-unknown-unknown) and is std's elsewhere.

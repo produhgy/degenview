@@ -98,6 +98,9 @@ impl<K: std::hash::Hash + Eq, V: Clone> ChangeCachedMap<K, V> {
 pub(crate) struct FrameCaches {
     /// The calendar panel's filters.
     pub(super) calendar_filters: ChangeCached<degenview_calendar::week::Filters>,
+    /// The news panel's scope and hidden publishers, which an open panel and every chart's news
+    /// marker read.
+    pub(super) news_filters: ChangeCached<crate::model::news::NewsFilters>,
     /// The saved-layout index the workspace toolbar shows (`Store::layout_index`).
     pub(super) layout_index: ChangeCached<super::chart::saved_view::LayoutIndex>,
     /// The Settings and Alerts windows list the script alerts every frame.
@@ -378,7 +381,7 @@ mod tests {
         use crate::model::chart::template::BUILT_INS;
         let store = Store::open_in_memory().expect("open");
         let factory = store.default_chart_template_cached();
-        assert_eq!(factory.id, Some(BUILT_INS[0].id));
+        assert_eq!(factory.id, None);
         assert!(Arc::ptr_eq(
             &factory,
             &store.default_chart_template_cached()

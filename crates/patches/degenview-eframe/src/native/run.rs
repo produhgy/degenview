@@ -56,7 +56,16 @@ fn create_event_loop(native_options: &mut epi::NativeOptions) -> Result<EventLoo
     }
 
     profiling::scope!("EventLoopBuilder::build");
-    Ok(builder.build()?)
+    let event_loop = builder.build()?;
+
+    // On Windows, winit registers every mouse and keyboard for raw input, which only feeds
+    // `DeviceEvent`s. The one we use is `MouseMotion` (`PointerState::motion`), and egui falls back
+    // to the pointer's own movement without it. Antivirus software can take raw keyboard
+    // input for a keylogger, so take the registration back.
+    #[cfg(target_os = "windows")]
+    event_loop.listen_device_events(winit::event_loop::DeviceEvents::Never);
+
+    Ok(event_loop)
 }
 
 /// Access a thread-local event loop.

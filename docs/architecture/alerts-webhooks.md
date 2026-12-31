@@ -26,7 +26,9 @@ short stall the closes of bars that ended in the last five minutes are still del
 - Price rules use `AlertHost`, `alert_command` and the price runtime lease. Pine's separate
   `pine_runtime.lock` lets the GUI own Pine while the login item owns price evaluation.
   `host/alert/pine_worker.rs` observes the app-open lock and releases the agent's market
-  subscriptions before relinquishing its Pine lease. The GUI reads a status mirror. Pine
+  subscriptions before relinquishing its Pine lease. The GUI reads a status mirror, and the open
+  Alerts window draws four times a second to follow it (`app::window::keep_live`): the worker knows
+  no window, and the app's tick wakes only the root one. Pine
   evaluation runs on a dedicated thread outside the UI and storage locks.
 - `crates/alert-core` defines pure selector and frequency policies. Compiler metadata and
   emitted events use a UTF-16 source offset for an individual condition in a frozen script.
@@ -87,7 +89,14 @@ short stall the closes of bars that ended in the last five minutes are still del
 ## Delivery
 
 The GUI shares the unseen bell and banner preferences across both rule types. Native desktop
-notification support depends on the platform and packaging. Pine history records the notification
+notification support depends on the platform and packaging: on macOS only the bundled app sends
+them; Windows uses toast notifications and registers the app's name and icon under
+`HKCU\Software\Classes\AppUserModelId\<APP_ID>` at start, so an unpackaged build shows them too,
+and the installer's uninstaller removes the key; other platforms send none. Windows takes a toast
+it will not show without complaint, so delivery reports failure while notifications are turned
+off. It also fails on a tag of 64 characters or more, a control character or about 12 KB of text: the
+notifier digests long identifiers and cuts long lines. A script alert's sound is the notification's own chime, so where no
+notification goes out a script alert is silent too. Pine history records the notification
 outcome and associates webhook attempts by event ID. A successful OS request does not guarantee
 that the user saw the notification.
 

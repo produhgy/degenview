@@ -19,7 +19,11 @@ prior figures. The behaviour follows TradingView's, measured on its chart on 202
   `ETHBTC` none. A stablecoin stands for its currency. An index follows its currency's economy
   too (`DE30` the euro area, as TradingView's `DE30EUR`). A share or cash index follows its price
   currency only: its ticker may spell another (`NOK`).
-- Only releases the provider rates `high`.
+- Releases the provider rates `high`. With **Medium-importance releases** on, those rated
+  `medium` too, ringed in amber; TradingView marks high ones only. A marker holding any high
+  release stays red. Once a chart has marked them, the one list the charts share is asked for from
+  medium up until the app quits (`CalendarHost::view`), the important ones already held standing in
+  until it has come.
 - A release is placed by its instant, on the bar that holds it; one made while the market is shut
   goes to the next bar to trade, never the one before. Yahoo stamps currency days by trading date,
   which is looked up as such. A release whose time is unknown is placed at noon UTC of its date and
@@ -36,6 +40,7 @@ Chart settings ▸ Events, stored per chart in `EventMarkers` with TradingView's
 | Setting | Default |
 | --- | --- |
 | Economic events | on (off on shares and cash indices) |
+| Medium-importance releases | off |
 | Only future events | on |
 | Events breaks (colour, dash) | off |
 
@@ -84,6 +89,18 @@ The app keeps the requests (`service::calendar`), the background work and repain
 (`host::calendar`), the markers (`model::chart::events`), the saved filters (`store::calendar`) and
 the screens.
 
+## MCP and Doji
+
+`degenview_get_economic_events` (`mcp::calendar`, permission `markets.read`) gives the same
+releases to an MCP client and to Doji, with no chart and no app thread. It lists `from` to `to`
+(UTC days, default a week from today, or the week ending on a past `to`; at most 31) for every economy, the `countries` named, or the
+economies of a `source` and `symbol` (`concern::countries`, as a chart of that market; a market
+that offers no events is `UNSUPPORTED`). `min_importance` defaults to `high`. It asks the provider
+on each call (`McpShared::calendar_fetch`, on biquote's lane), stops between pages once the caller
+has given up, and keeps nothing. Days outside what the provider holds are marked `partial` with a
+note, so a missing release is not read as none; figures are the
+text the app writes, with the current time and whether each release is out.
+
 ## Data
 
 `https://biquote.io/api/calendar` (no key) is read through `service::net`, so the proxy setting
@@ -91,7 +108,8 @@ applies. Charts ask for the important releases of the whole window; the panel as
 release of one week (with the day either side: the provider's `to` takes its first midnight only),
 and for `/api/calendar/countries` once. Measured 2026-12-19:
 
-- The provider keeps about 90 days back and 90 ahead. Older bars have no markers.
+- The provider keeps about 90 days back and 90 ahead. Older bars have no markers. Measured
+  2026-12-21: the oldest release was 90 days back to the hour, the newest scheduled 87 days ahead.
 - An answer holds at most 500 events and has no next page: the window is asked for 30 days at a
   time, and a full answer is halved and asked again. `from` equal to `to` is refused.
 - `eventId` names a series, `id` one row; neither is relied on beyond deduplicating one fetch.

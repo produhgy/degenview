@@ -57,6 +57,9 @@ pub(super) struct FrameData<'a> {
     pub bars: &'a [Kline],
     pub constructed: Option<&'a ConstructedSeries>,
     pub outputs: &'a [Placed],
+    /// What the panes that have no output drew while their scripts had one, by instance id: a
+    /// hidden or failed script has none, and its pane's drawings are laid on the scale of this.
+    pub held_panes: &'a HashMap<u64, Arc<VisualOutput>>,
     pub indicators: &'a IndicatorConfig,
     /// The scripts the legend names when not the card's own: a picture's, frozen or left out.
     /// A picture has none still being set up.
@@ -168,6 +171,16 @@ pub(super) trait Overlays {
     ) {
     }
 
+    /// After a script pane's drawings: what floats over the drawing the selection, the menu or
+    /// the text editor is about, when it is one of this pane's.
+    fn pane_overlay(
+        &mut self,
+        _layer: &mut DrawingLayer,
+        _projection: &Projection,
+        _drawing: &mut DrawingFrame,
+    ) {
+    }
+
     /// After the script tables: a replay pick and the replay badge.
     fn after_tables(
         &mut self,
@@ -254,11 +267,12 @@ impl ChartCard {
             },
             framing.eased,
         );
+        // A pane without an output keeps the one it drew last, for the scale its drawings stand on.
         let pane_outputs: Vec<(u64, &Arc<VisualOutput>)> = data
             .outputs
             .iter()
             .filter(|(output, _, _)| !output.overlay && !line)
-            .map(|(output, _, id)| (*id, output))
+            .map(|(output, _, id)| (*id, data.held_panes.get(id).unwrap_or(output)))
             .collect();
         let overlay_outputs: Vec<(&Arc<VisualOutput>, VisualOrder, u64)> = data
             .outputs
@@ -273,11 +287,13 @@ impl ChartCard {
         } else {
             data.outputs.iter().map(|(output, _, _)| output).collect()
         };
+        // Asked of the frame's own scripts: a picture's are frozen, and lay their panes out as
+        // they did then.
+        let scripts = data.scripts.unwrap_or(&self.instances);
         let pane_specs: Vec<PaneSpec> = pane_outputs
             .iter()
             .map(|(id, _)| {
-                let pane = self
-                    .instances
+                let pane = scripts
                     .iter()
                     .find(|instance| instance.id == *id)
                     .map(|instance| instance.pane);
@@ -327,20 +343,15 @@ impl ChartCard {
                 Pos2::new(rect.min.x, plot_top),
                 Pos2::new(rect.max.x, plot_bottom),
             );
-            let font = style.price_font();
             // By the shape of the label, not its digits, so a price that ticks does not move
-            // the plot.
+            // the plot. A tick label is measured in bold whether or not it is: which ones are
+            // changes as the chart pans, and the plot must not.
             let measure_as = |text: &str, bold: bool| {
+                let font = price_text::label_font(painter, style.price_font(), bold);
                 let text = price_text::widest_digits(painter, text, &font);
-                price_text::PriceText::weighted(
-                    painter,
-                    &text,
-                    font.clone(),
-                    style.text_color,
-                    bold,
-                )
-                .size()
-                .x
+                price_text::PriceText::new(painter, &text, font, style.text_color)
+                    .size()
+                    .x
             };
             let measure = |text: &str| measure_as(text, false);
             let mut widest = 0.0f32;
@@ -352,10 +363,10 @@ impl ChartCard {
                 chart_type,
             ) {
                 let scale = &view.scale;
-                let AxisTicks { prices, bold, step } = scale.axis_ticks(style.price_label_gap());
+                let AxisTicks { prices, step, .. } = scale.axis_ticks(style.price_label_gap());
                 let format = self.price_format();
-                for (price, bold) in prices.iter().zip(&bold) {
-                    widest = widest.max(measure_as(&scale.tick_label(format, *price, step), *bold));
+                for price in &prices {
+                    widest = widest.max(measure_as(&scale.tick_label(format, *price, step), true));
                 }
                 // The tags that stay: the last closes, in the range or off it, written in full
                 // wherever they are. What follows the pointer takes the room it needs when it
@@ -369,17 +380,24 @@ impl ChartCard {
                 for text in self.overlay_tag_texts(bars, &view, chart_type) {
                     widest = widest.max(measure(&text));
                 }
-                for (pane_rect, (_, pine)) in pane_rects.iter().zip(&pane_outputs) {
+                for ((pane_rect, spec), (id, pine)) in
+                    pane_rects.iter().zip(&pane_specs).zip(&pane_outputs)
+                {
+                    // A pane without an output writes no axis labels.
+                    if data.held_panes.contains_key(id) {
+                        continue;
+                    }
                     let height = (pane_rect.height() - 16.0).max(0.0);
-                    for (_, label, bold) in pane_labels(
+                    for (_, label, _) in pane_labels(
                         pine,
                         view.visible,
                         &bars[view.start..view.end],
                         height,
                         view.slot_width,
+                        spec.zoom,
                         style,
                     ) {
-                        widest = widest.max(measure_as(&label, bold));
+                        widest = widest.max(measure_as(&label, true));
                     }
                 }
             }
@@ -444,7 +462,10 @@ impl ChartCard {
         let (style, plot, rect, full_rect) =
             (&layout.style, layout.plot, layout.rect, layout.full_rect);
         let main_visible = layout.main_visible;
-        let colors = self.bar_colors(chart_type);
+        // What is painted in the bars' colours alone has to be seen where it is painted.
+        let backdrop =
+            canvas::Backdrop::new(style.fill, theme::chart_surface(), full_rect.y_range());
+        let colors_at = |y: f32| self.bar_colors(chart_type, backdrop.at(y), style.text_color);
         let main_painter = if main_visible {
             painter.clone()
         } else {
@@ -523,7 +544,8 @@ impl ChartCard {
 
         // The time labels, and the vertical grid that stands on them.
         let grid = self.grid(data.symbol, data.source);
-        let calendar = self.bar_calendar(data.chart_type, (data.symbol, data.source));
+        let clocks = self.clocks(data.chart_type, (data.symbol, data.source));
+        let calendar = clocks.bars();
         let time_labels = self.time_labels(painter, style, bars, view, plot, calendar, grid);
         let tick_xs: Vec<f32> = time_labels.iter().map(|label| x_for(label.index)).collect();
         let areas: Vec<Rect> = main_visible
@@ -609,7 +631,12 @@ impl ChartCard {
                     plot,
                     &x_for,
                     &width_for,
-                    VolumeBars::new(shown, previous_close, colors, &drawn_indicators),
+                    VolumeBars::new(
+                        shown,
+                        previous_close,
+                        colors_at(plot.bottom()),
+                        &drawn_indicators,
+                    ),
                 );
             });
         }
@@ -641,14 +668,14 @@ impl ChartCard {
                     scale,
                     shown,
                     &series.trend_flips,
-                    colors,
+                    colors_at(plot.center().y),
                 );
             });
         }
         self.overlay_layers(&mut stack, &overlay_frame, view, &x_for);
         stack.push(Source::Series, Targets::SERIES, |painter| {
             if line && self.series.is_empty() {
-                self.draw_line(painter, shown, &x_for, scale, colors);
+                self.draw_line(painter, shown, &x_for, scale, colors_at(plot.center().y));
             } else if line {
                 self.draw_series(painter, plot, shown, &x_for, scale);
             } else {
@@ -665,7 +692,7 @@ impl ChartCard {
                     width_for: &width_for,
                     x_for: &x_for,
                     scale,
-                    palette: Palette::new(self.appearance.bullish, self.appearance.bearish),
+                    palette: theme::candle_palette(&self.appearance),
                     style: &self.appearance.style,
                     chart_type,
                     recolor: bar_color,
@@ -699,14 +726,8 @@ impl ChartCard {
         for (pine_layer, _, _) in &pine_layers {
             pine_layer.draw_trades_in_front(&clipped);
         }
-        // Over the bars and the scripts, under the drawings: TradingView's logo sits there too.
-        // Above the event markers on the plot's foot, as the navigation group is.
-        let mut mark = if layout.mark_pane().is_none() {
-            let strip = super::events::strip_height(&event_markers);
-            brand_mark::paint(&clipped, layout.foot(strip), style)
-        } else {
-            None
-        };
+        // Painted below, over the drawings and the event markers.
+        let mut mark = None;
 
         let click = overlays.indicator_click();
         if let Some((at, click)) = click.filter(|(at, _)| main_visible && plot.contains(*at)) {
@@ -728,17 +749,28 @@ impl ChartCard {
 
         let format = self.price_format();
         let mut projection =
-            view.projection(plot, bars, data.candles, format, calendar, painter.ctx());
+            view.projection(plot, bars, data.candles, format, clocks, painter.ctx());
         // The header covers the plot's top and the values line stands under it, both painted
         // over the drawings.
         let values_line = style.ohlc_readout && main_visible && !bars.is_empty();
         if values_line {
             projection.header_bottom += values_line::LINE_HEIGHT;
         }
+        layer.begin_paint();
+        drawing.pane = None;
+        let surface = theme::chart_surface();
+        drawing.backdrop = canvas::Backdrop::new(style.fill, surface, rect.y_range());
         // A plot with no room can be inside out, which the drawings' geometry is not made for.
         if main_visible {
-            layer.paint(&clipped, &projection, drawing);
+            layer.paint_pane(&clipped, &projection, drawing, Pass::All);
+            // Before the last price's and the lines' tags, which stand on it.
+            layer.paint_axis_bands(&main_painter, rect, plot, &projection, style);
             self.paint_event_markers(&clipped, &event_markers, style.fill.foot());
+        }
+        // The mark and the navigation group float over everything else on the plot's foot: the
+        // event markers stand under them and never lift them.
+        if layout.mark_pane().is_none() {
+            mark = brand_mark::paint(&clipped, layout.foot(0.0), style);
         }
         overlays.after_drawings(layer, &projection, drawing, layout);
         let tables: Vec<Rect> = pine_layers
@@ -764,18 +796,23 @@ impl ChartCard {
                 target_at(&targets, pointer).cloned()
             });
 
+        // Under the last price's own line, which stands over them where they meet.
+        let mut price_tags = self.draw_high_low(&main_painter, plot, scale, shown, style);
+        if let Some(bar) = shown_synthetic.and_then(|_| bars.last()) {
+            price_tags.extend(self.draw_constructed_last(&main_painter, plot, scale, bar, style));
+        }
         let last_price_tag = self.draw_last_price(
             &main_painter,
             plot,
             rect,
+            backdrop,
             scale,
             candles,
-            shown_synthetic.and_then(|_| bars.last()),
             data.countdown.filter(|_| style.bar_countdown),
             style,
-            colors,
+            chart_type,
         );
-        let session_tag = self.draw_extended_line(&main_painter, plot, scale, data.extended);
+        price_tags.extend(self.draw_extended_line(&main_painter, plot, scale, data.extended));
         // The band of a late market's price, which its "D" stands beside.
         let delayed_tag = last_price_tag.filter(|_| data.delay.is_some());
         if let (Some(tag), Some(last)) = (delayed_tag, candles.last()) {
@@ -790,15 +827,15 @@ impl ChartCard {
             view,
             style,
             last_price_tag,
-            session_tag,
+            price_tags,
             delayed_tag,
         );
         self.draw_time_axis(painter, rect, &time_labels, &x_for, plot.right(), style);
         // The tags of the lines at a price or a time sit on the axes, which the drawings'
         // clipped painter cannot reach.
+        let time_text =
+            |time_ms| time_tag::text(time_ms, self.timeframe, grid, moment_format::active());
         if main_visible {
-            let format = moment_format::active();
-            let time_text = |time_ms| time_tag::text(time_ms, self.timeframe, grid, format);
             layer.paint_tags(&main_painter, rect, plot, &projection, style, &time_text);
         }
         // The bar under the crosshair, or else the last one: what the values line and the legend
@@ -840,6 +877,7 @@ impl ChartCard {
             .enumerate()
         {
             let collapsed = layout.pane_specs[index].collapsed;
+            let zoom = layout.pane_specs[index].zoom;
             let maximized = layout.maximized == Some(*id);
             if index > 0 || !layout.heights.main_collapsed || pane_rect.top() > rect.bottom() {
                 // The line between this pane and what lies above it.
@@ -863,7 +901,48 @@ impl ChartCard {
                 .iter()
                 .any(|script| script.id == *id && !script.visible);
             let waiting = data.scripts.is_none() && self.pending_script(*id).is_some();
-            if shows_values(*pane_rect) && !hidden && !waiting {
+            // Shown but with no output (it failed, or has not answered since it was edited): the
+            // pane stands on the scale it last had.
+            let held = data.held_panes.contains_key(id);
+            // The pane's drawings, which a script shown or not keeps: they are the user's.
+            let mut pane_drawings =
+                |pass: Pass, painter: &egui::Painter, area: Rect, scale: &PriceScale| {
+                    let projection = view.projection_on(
+                        Some(*id),
+                        area,
+                        scale,
+                        pane_price_format(pine, scale),
+                        bars,
+                        data.candles,
+                        clocks,
+                        painter.ctx(),
+                    );
+                    drawing.pane = Some(*id);
+                    layer.paint_pane(painter, &projection, drawing, pass);
+                    if pass == Pass::Over {
+                        layer.paint_axis_bands(painter, rect, plot, &projection, style);
+                        layer.paint_tags(painter, rect, plot, &projection, style, &time_text);
+                        overlays.pane_overlay(layer, &projection, drawing);
+                    }
+                };
+            if shows_values(*pane_rect)
+                && (hidden || waiting || held)
+                && *id != PREVIEW_INSTANCE
+                && let Some(scale) = readable_pane_scale(
+                    pine,
+                    view.visible,
+                    shown,
+                    plot,
+                    *pane_rect,
+                    slot_width,
+                    zoom,
+                )
+            {
+                let area = super::scripts::pane_plot(plot, *pane_rect);
+                pane_drawings(Pass::Under, painter, area, &scale);
+                pane_drawings(Pass::Over, painter, area, &scale);
+            }
+            if shows_values(*pane_rect) && !hidden && !waiting && !held {
                 let drawn = draw_script_pane(
                     painter,
                     *pane_rect,
@@ -872,15 +951,18 @@ impl ChartCard {
                     shown,
                     view.visible,
                     slot_width,
+                    zoom,
                     &x_for_index,
                     &width_for_index,
                     style,
                     &tick_xs,
                     pointer,
                     click.map(|(at, _)| at),
+                    &mut pane_drawings,
                 );
-                if let Some((_, click)) = click.filter(|_| drawn.clicked && *id != PREVIEW_INSTANCE)
-                {
+                if let Some((_, click)) = click.filter(|_| {
+                    drawn.clicked && !layer.is_over_drawing() && *id != PREVIEW_INSTANCE
+                }) {
                     overlays.clicked_indicator(IndicatorKey::Script(*id), click);
                 }
                 tooltip = tooltip.or(drawn.tooltip);
@@ -920,6 +1002,8 @@ impl ChartCard {
                 );
             }
         }
+        drawing.pane = None;
+        layer.end_paint(drawing);
 
         if let Some(target) = &tooltip {
             overlays.pine_tooltip(target);
@@ -976,9 +1060,11 @@ impl ChartCard {
             grid,
             indicators: &series,
             indicator_config: &drawn_indicators,
+            // What a pane without an output remembers is a scale, not values to read.
             pane_pine: layout
                 .pane_outputs
                 .iter()
+                .filter(|(id, _)| !data.held_panes.contains_key(id))
                 .map(|(_, output)| &***output)
                 .collect(),
         };
@@ -996,6 +1082,7 @@ impl ChartCard {
                 plot,
                 rect,
                 &layout.pane_rects,
+                &layout.pane_specs,
                 &layout.pane_outputs,
                 view.visible,
                 crosshair,

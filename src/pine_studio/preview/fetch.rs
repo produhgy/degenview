@@ -74,6 +74,7 @@ impl PreviewState {
 
     /// Remembers, before a fetch is asked, how often the market's history had been rewritten.
     pub(super) fn note_restated(&mut self) {
+        self.asked_feed = self.market.source.feed_revision(&self.market.ticker);
         if self.market.source.restates_history(&self.market.ticker) {
             self.asked_restated = crate::service::custom::changes::version_of(
                 self.market.source,
@@ -86,7 +87,11 @@ impl PreviewState {
     /// Takes a fetch of the newest candles. A range that keeps history adds it to what is held;
     /// the shortest one is the fetch itself.
     pub(super) fn take_newest(&mut self, fresh: Vec<Kline>) {
-        let rewritten = self.asked_restated != self.candles_restated;
+        let feed = self.asked_feed;
+        let another_feed = self.candles_feed.replace(feed).is_some_and(|held| {
+            held != feed || feed != self.market.source.feed_revision(&self.market.ticker)
+        });
+        let rewritten = self.asked_restated != self.candles_restated || another_feed;
         self.candles_restated = self.asked_restated;
         if !self.range.keeps_history() {
             self.set_candles(fresh);
@@ -121,6 +126,7 @@ impl PreviewState {
     /// for it: its answer would be taken for the new one's.
     fn forget_candles(&mut self) {
         self.set_candles(Vec::new());
+        self.candles_feed = None;
         self.forget_older();
         self.show_newest_bars();
         self.inbox = None;
@@ -138,13 +144,5 @@ impl PreviewState {
         self.card.reset_view();
         self.card.set_visible_candles(candles);
         self.card.set_y_zoom(zoom);
-    }
-
-    /// The last close and the change across the candles on screen. The warm-up candles off the
-    /// left edge are not counted: they would report a move nobody can see.
-    pub(super) fn price_line(&self) -> Option<(String, f64)> {
-        let last = self.candles.last()?;
-        let change = self.card.visible_change(&self.candles)?;
-        Some((self.card.price_format().format(last.close), change))
     }
 }

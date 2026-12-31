@@ -73,6 +73,7 @@ only, so Settings can show a venue as configured or not.
 | `OANDA_TOKEN` (+ `OANDA_ACCOUNT` var) | api-/stream-fxpractice/fxtrade.oanda.com |
 | `CMC_KEY` | pro-api.coinmarketcap.com |
 | `TIINGO_TOKEN` | api.tiingo.com |
+| `TWELVEDATA_KEY` | api.twelvedata.com |
 | `BITPANDA_KEY` | api.fusion.bitpanda.com |
 
 Set each one with `wrangler secret put NAME`.

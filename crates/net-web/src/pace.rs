@@ -5,6 +5,7 @@
 use crate::spin::SpinLock;
 use degenview_market::ports::http::Pace;
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 use web_time::Instant;
 
@@ -16,7 +17,11 @@ pub struct Limiter {
 
 enum Kind {
     Gap(Duration),
-    Budget { most: usize, span: Duration },
+    /// `most` moves for a host whose budget depends on who asks (Twelve Data's plans).
+    Budget {
+        most: AtomicUsize,
+        span: Duration,
+    },
 }
 
 impl Limiter {
@@ -29,8 +34,18 @@ impl Limiter {
 
     const fn budget(most: usize, span: Duration) -> Self {
         Self {
-            kind: Kind::Budget { most, span },
+            kind: Kind::Budget {
+                most: AtomicUsize::new(most),
+                span,
+            },
             slots: SpinLock::new(VecDeque::new()),
+        }
+    }
+
+    /// Changes how many requests a span holds, for the ones made from now on.
+    fn set_most(&self, per_span: usize) {
+        if let Kind::Budget { most, .. } = &self.kind {
+            most.store(per_span.max(1), Ordering::Relaxed);
         }
     }
 
@@ -38,8 +53,8 @@ impl Limiter {
     /// when it may go at once.
     pub fn reserve(&self, now: Instant, weight: usize) -> Duration {
         let mut slots = self.slots.lock();
-        match self.kind {
-            Kind::Gap(gap) => {
+        match &self.kind {
+            &Kind::Gap(gap) => {
                 let last = slots.back().map(|&(at, _)| at);
                 let at = last.map_or(now, |last| (last + gap).max(now));
                 slots.clear();
@@ -47,6 +62,7 @@ impl Limiter {
                 at - now
             }
             Kind::Budget { most, span } => {
+                let (most, span) = (most.load(Ordering::Relaxed), *span);
                 while slots.front().is_some_and(|&(at, _)| at + span <= now) {
                     slots.pop_front();
                 }
@@ -83,6 +99,9 @@ static DERIV_HISTORY: Limiter = Limiter::budget(9, Duration::from_secs(60));
 static ALPACA: Limiter = Limiter::budget(150, Duration::from_secs(60));
 static BINANCE_SPOT: Limiter = Limiter::budget(4_800, Duration::from_secs(60));
 static BINANCE_FUTURES: Limiter = Limiter::budget(1_800, Duration::from_secs(60));
+static BINANCE_OPEN_INTEREST: Limiter = Limiter::budget(900, Duration::from_secs(300));
+/// The free plan's credits until a request says what the key's plan allows.
+static TWELVE_DATA: Limiter = Limiter::budget(8, Duration::from_secs(60));
 
 pub fn limiter(pace: Pace) -> &'static Limiter {
     match pace {
@@ -96,6 +115,11 @@ pub fn limiter(pace: Pace) -> &'static Limiter {
         Pace::Alpaca { .. } => &ALPACA,
         Pace::Binance { futures: true, .. } => &BINANCE_FUTURES,
         Pace::Binance { futures: false, .. } => &BINANCE_SPOT,
+        Pace::BinanceOpenInterest => &BINANCE_OPEN_INTEREST,
+        Pace::TwelveData { per_minute } => {
+            TWELVE_DATA.set_most(usize::from(per_minute));
+            &TWELVE_DATA
+        }
     }
 }
 
@@ -142,7 +166,9 @@ static BINANCE_FUTURES_PAUSE: HostPause = HostPause::new();
 
 pub fn pause(pace: Pace) -> Option<&'static HostPause> {
     match pace {
-        Pace::Binance { futures: true, .. } => Some(&BINANCE_FUTURES_PAUSE),
+        Pace::Binance { futures: true, .. } | Pace::BinanceOpenInterest => {
+            Some(&BINANCE_FUTURES_PAUSE)
+        }
         Pace::Binance { futures: false, .. } => Some(&BINANCE_SPOT_PAUSE),
         _ => None,
     }
@@ -173,6 +199,16 @@ mod tests {
         }
         assert_eq!(limiter.reserve(now, 1), 60 * SECOND);
         assert_eq!(limiter.reserve(now + 61 * SECOND, 1), Duration::ZERO);
+    }
+
+    #[test]
+    fn a_budget_follows_what_the_plan_allows() {
+        let limiter = Limiter::budget(1, 60 * SECOND);
+        let now = Instant::now();
+        limiter.set_most(2);
+        assert_eq!(limiter.reserve(now, 1), Duration::ZERO);
+        assert_eq!(limiter.reserve(now, 1), Duration::ZERO);
+        assert_eq!(limiter.reserve(now, 1), 60 * SECOND);
     }
 
     #[test]

@@ -167,6 +167,7 @@ fn building_the_host_leaves_the_editors_theme_alone() {
         Default::default(),
         themes,
         Default::default(),
+        Default::default(),
     );
     assert!(
         Arc::ptr_eq(&current(), &of_built_in(BuiltInTheme::Dracula)),
@@ -186,6 +187,7 @@ fn a_snapshot_setting_changed_in_settings_is_saved_without_locking_the_store_twi
     let mut host = SettingsHost::new(
         Default::default(),
         snapshots.clone(),
+        Default::default(),
         Default::default(),
         Default::default(),
     );
@@ -233,6 +235,97 @@ fn a_snapshot_setting_changed_in_settings_is_saved_without_locking_the_store_twi
         .setting(SnapshotPrefs::KEY)
         .expect("a saved setting");
     assert_eq!(saved, prefs);
+}
+
+/// MCP requests run, and the alert service reports, on the main window's frames: with the pointer
+/// still, these two pages would keep showing what was true when it last moved.
+#[test]
+fn the_notifications_and_mcp_pages_draw_again_with_no_input() {
+    use crate::mcp::state::McpStatus;
+    use crate::model::mcp::{McpSettings, PermissionSet};
+    use crate::ui::render_tests::Screen;
+    use crate::ui::settings::mcp::McpSettingsInput;
+    use crate::ui::settings::window::SettingsSection;
+    use std::sync::Mutex;
+
+    let shared: crate::store::SharedStore =
+        Arc::new(Mutex::new(Store::open_in_memory().expect("a store")));
+    let paper = Arc::new(Mutex::new(crate::host::paper::PaperHost::load(
+        shared.clone(),
+    )));
+    let exchange = degenview_brokers::coinbase::fake::CoinbaseExchange::start();
+    let brokers = crate::host::broker::BrokerHost::new(
+        Arc::new(degenview_brokers::MemorySecretStore::new()),
+        Arc::new(crate::host::broker::store_journal(shared.clone())),
+        Some(shared.clone()),
+        crate::host::broker::test_support::env(&exchange),
+        crate::host::broker::test_support::runtime,
+    );
+    let hub = crate::host::trading::TradingHub::new(brokers, paper, Some(shared.clone()));
+    let updates = crate::host::update::UpdateHost::new();
+    let sync = crate::host::sync::SyncHost::new(
+        shared.clone(),
+        None,
+        None,
+        std::env::temp_dir().join("degenview-settings-redraw-test"),
+        Arc::new(|| {}),
+    );
+    let (status, mcp_settings) = (McpStatus::Disabled, McpSettings::default());
+    let global = PermissionSet::read_only();
+
+    for section in [SettingsSection::Notifications, SettingsSection::Mcp] {
+        let mut host = SettingsHost::new(
+            Default::default(),
+            crate::host::snapshot::SnapshotHost::load(shared.clone()),
+            Default::default(),
+            Default::default(),
+            Default::default(),
+        );
+        host.set_open(true);
+        host.state.section = section;
+        let store = shared.lock().expect("the store");
+        let mut screen = Screen::new(egui::vec2(880.0, 600.0));
+        let mut delay = Duration::ZERO;
+        // A context repaints its first frames at once whatever is asked.
+        for _ in 0..10 {
+            let output = screen.run(Vec::new(), |ui| {
+                let mcp = McpSettingsInput {
+                    status: &status,
+                    settings: &mcp_settings,
+                    clients: &[],
+                    global: &global,
+                    fresh_token: None,
+                    load_error: None,
+                    can_reset: false,
+                    notice: None,
+                    activity: &[],
+                    activity_unreadable: 0,
+                    now_ms: 10_000,
+                    utc_offset: |_| 0,
+                    tls_fingerprint: None,
+                };
+                host.show(
+                    &ui.ctx().clone(),
+                    |_, _, _, _| Vec::new(),
+                    &store,
+                    &Default::default(),
+                    &Default::default(),
+                    mcp,
+                    None,
+                    &updates,
+                    &sync,
+                    &hub,
+                    10_000,
+                    &|_| 0,
+                );
+            });
+            delay = output.viewport_output[&egui::ViewportId::ROOT].repaint_delay;
+        }
+        assert!(
+            !delay.is_zero() && delay <= Duration::from_secs(1),
+            "{section:?}: {delay:?}"
+        );
+    }
 }
 
 mod shared_forms {
@@ -299,4 +392,14 @@ mod shared_forms {
             Some("Saved conversations cleared.")
         );
     }
+}
+
+#[test]
+fn the_terminal_is_not_asked_again_while_a_question_waits() {
+    assert!(check_is_due(None, Duration::ZERO));
+    let (answer, receiver) = std::sync::mpsc::channel();
+    let mut last = (std::time::Instant::now(), Pending::from_receiver(receiver));
+    assert!(!check_is_due(Some(&mut last), Duration::ZERO));
+    answer.send(()).unwrap();
+    assert!(check_is_due(Some(&mut last), Duration::ZERO));
 }

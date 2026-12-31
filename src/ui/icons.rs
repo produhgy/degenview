@@ -88,6 +88,8 @@ pub enum Icon {
     Doji,
     ClockArrow,
     Flame,
+    /// News: a folded paper.
+    Newspaper,
     Diamond,
     ArrowDownRightCircle,
     CheckmarkSeal,
@@ -97,6 +99,8 @@ pub enum Icon {
     Briefcase,
     PieChart,
     Layers,
+    /// Three squares and a plus: drawing templates.
+    Templates,
     /// A folder: a group of drawings in the Object tree.
     Folder,
     /// A folder with a plus: group the selected drawings.
@@ -105,6 +109,11 @@ pub enum Icon {
     Banknote,
     /// Bitpanda's stand-in mark: a lowercase b.
     BitpandaMark,
+    /// Interactive Brokers' stand-in mark: the letters I and B.
+    IbkrMark,
+    /// Twelve Data's stand-in mark: a 1 and a 2.
+    TwelveDataMark,
+    DxFeedMark,
     /// Tiingo's mark: two leaning bars crossing into a heart-like check.
     TiingoMark,
     ArrowUpRight,
@@ -152,7 +161,6 @@ pub enum Icon {
     Paintbrush,
     SunMaxFill,
     MoonFill,
-    CircleLeftHalfFill,
     Ruler,
     ArrowLeftRight,
     ArrowUpDown,
@@ -171,6 +179,8 @@ pub enum Icon {
     Globe,
     LockFill,
     SplitColumns,
+    /// Tiles of different sizes: a heatmap.
+    Heatmap,
     Tag,
     Bolt,
     BoltSlash,
@@ -529,6 +539,19 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&arc(13.94, 9.65, 0.66, 0.0, 65.0));
         }
 
+        Icon::Templates => {
+            for corner in [p(2.0, 2.0), p(9.5, 2.0), p(2.0, 9.5)] {
+                painter.rect_stroke(
+                    Rect::from_min_size(corner, Vec2::splat(4.5 * scale)),
+                    round(1.2),
+                    stroke,
+                    StrokeKind::Middle,
+                );
+            }
+            line(&[p(11.75, 9.0), p(11.75, 14.5)]);
+            line(&[p(9.0, 11.75), p(14.5, 11.75)]);
+        }
+
         Icon::Folder | Icon::FolderPlus => {
             // The back with its tab, as one outline.
             line(&[
@@ -562,9 +585,29 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[p(3.0, 6.0), p(4.0, 6.0)]);
             line(&[p(12.0, 10.0), p(13.0, 10.0)]);
         }
-        // The two leaning bars of `assets/source_logos/tiingo.svg` as one outline, with the edge
-        // where the long bar lies over the short one. Drawn each whole, their lower edges sit
-        // closer than a stroke and fill in.
+        Icon::TwelveDataMark => {
+            line(&[p(2.2, 5.8), p(4.4, 4.0), p(4.4, 12.0)]);
+            line(&[
+                p(7.4, 5.6),
+                p(8.6, 4.2),
+                p(11.2, 4.2),
+                p(12.6, 5.6),
+                p(12.6, 7.4),
+                p(7.4, 12.0),
+                p(12.6, 12.0),
+            ]);
+        }
+        // Four corner arrows, the lower left one turned in.
+        Icon::DxFeedMark => {
+            line(&[p(1.8, 6.5), p(1.8, 2.5), p(6.4, 2.5)]);
+            line(&[p(1.8, 2.5), p(6.4, 6.5)]);
+            line(&[p(14.2, 6.5), p(14.2, 2.5), p(9.6, 2.5)]);
+            line(&[p(14.2, 2.5), p(9.6, 6.5)]);
+            line(&[p(14.2, 9.5), p(14.2, 13.5), p(9.6, 13.5)]);
+            line(&[p(14.2, 13.5), p(9.6, 9.5)]);
+            line(&[p(1.8, 9.5), p(6.4, 9.5), p(6.4, 13.5)]);
+            line(&[p(6.4, 9.5), p(1.8, 13.5)]);
+        }
         Icon::BitpandaMark => {
             line(&[p(4.4, 2.2), p(4.4, 13.6)]);
             closed(&[
@@ -577,6 +620,28 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
                 p(4.4, 13.6),
             ]);
         }
+        Icon::IbkrMark => {
+            line(&[p(3.2, 2.6), p(3.2, 13.4)]);
+            line(&[
+                p(6.8, 13.4),
+                p(6.8, 2.6),
+                p(10.4, 2.6),
+                p(12.2, 4.2),
+                p(12.2, 6.0),
+                p(10.4, 7.6),
+                p(6.8, 7.6),
+            ]);
+            line(&[
+                p(10.6, 7.6),
+                p(12.8, 9.4),
+                p(12.8, 11.6),
+                p(10.8, 13.4),
+                p(6.8, 13.4),
+            ]);
+        }
+        // The two leaning bars of `assets/source_logos/tiingo.svg` as one outline, with the edge
+        // where the long bar lies over the short one. Drawn each whole, their lower edges sit
+        // closer than a stroke and fill in.
         Icon::TiingoMark => {
             closed(&[
                 p(1.6, 6.6),
@@ -1139,6 +1204,18 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[p(1.3, 4.6), p(3.0, 6.0), p(4.8, 4.5)]);
             line(&[p(8.5, 4.8), p(8.5, 8.0), p(10.7, 9.4)]);
         }
+        Icon::Newspaper => {
+            painter.rect_stroke(
+                rect_of(p(1.8, 2.8), p(12.0, 13.2)),
+                round(1.6),
+                stroke,
+                StrokeKind::Middle,
+            );
+            line(&[p(12.0, 5.8), p(14.2, 5.8), p(14.2, 11.8), p(12.0, 13.2)]);
+            line(&[p(4.3, 5.8), p(9.5, 5.8)]);
+            line(&[p(4.3, 8.3), p(9.5, 8.3)]);
+            line(&[p(4.3, 10.8), p(7.3, 10.8)]);
+        }
         Icon::Flame => closed(&[
             p(8.4, 1.6),
             p(10.9, 4.6),
@@ -1604,10 +1681,6 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             let strip = (1..=24_u32)
                 .flat_map(|k| [[k - 1, across(k - 1), k], [across(k - 1), k, across(k)]]);
             fill_outline(painter, &outline, None, strip, color);
-        }
-        Icon::CircleLeftHalfFill => {
-            circle(p(8.0, 8.0), 6.6, false);
-            fill_poly(arc(8.0, 8.0, 6.6, 90.0, 270.0));
         }
         Icon::Highlighter => {
             closed(&[p(9.6, 1.8), p(14.2, 6.4), p(8.6, 12.0), p(4.0, 7.4)]);
@@ -2461,6 +2534,20 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
             line(&[p(5.9, 3.2), p(5.9, 12.8)]);
             line(&[p(10.1, 3.2), p(10.1, 12.8)]);
         }
+        Icon::Heatmap => {
+            for (from, to) in [
+                ((1.8, 2.4), (8.6, 13.6)),
+                ((10.0, 2.4), (14.2, 7.4)),
+                ((10.0, 8.8), (14.2, 13.6)),
+            ] {
+                painter.rect_stroke(
+                    rect_of(p(from.0, from.1), p(to.0, to.1)),
+                    round(1.4),
+                    stroke,
+                    StrokeKind::Middle,
+                );
+            }
+        }
         Icon::Tag => {
             closed(&[
                 p(2.4, 2.4),
@@ -2759,6 +2846,7 @@ mod tests {
     fn every_icon_paints_shapes() {
         use Icon::*;
         let all = [
+            Templates,
             Folder,
             FolderPlus,
             ChartLine,
@@ -2770,6 +2858,9 @@ mod tests {
             SecEdgarMark,
             TiingoMark,
             BitpandaMark,
+            IbkrMark,
+            TwelveDataMark,
+            DxFeedMark,
             RectLeft,
             RectTop,
             RectBottom,
@@ -2834,6 +2925,7 @@ mod tests {
             Doji,
             ClockArrow,
             Flame,
+            Newspaper,
             Diamond,
             ArrowDownRightCircle,
             CheckmarkSeal,
@@ -2880,7 +2972,6 @@ mod tests {
             Paintbrush,
             SunMaxFill,
             MoonFill,
-            CircleLeftHalfFill,
             Ruler,
             ArrowLeftRight,
             ArrowUpDown,
@@ -2894,6 +2985,7 @@ mod tests {
             Globe,
             LockFill,
             SplitColumns,
+            Heatmap,
             Tag,
             Bolt,
             BoltSlash,
@@ -3068,6 +3160,9 @@ mod tests {
             Icon::OandaMark,
             Icon::TiingoMark,
             Icon::BitpandaMark,
+            Icon::IbkrMark,
+            Icon::TwelveDataMark,
+            Icon::DxFeedMark,
             Icon::CoinMarketCapMark,
             Icon::SecEdgarMark,
             Icon::ArrowLeftRight,

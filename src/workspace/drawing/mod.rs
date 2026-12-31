@@ -10,8 +10,10 @@ pub(in crate::workspace) mod shared;
 use super::ChartWorkspace;
 use crate::i18n::{tr, tr_n};
 use crate::model::drawings::market::MarketDrawings;
+use crate::model::drawings::own;
 use crate::model::{Drawing, DrawingCommand};
 use crate::store::drawing_template::{DrawingPrefs, DrawingTemplateStore};
+use crate::ui::TemplateSaveDialog;
 use crate::ui::drawing::properties::{self, DrawingProperties};
 use crate::workspace::chart::drawing_sets::is_shared;
 use eframe::egui;
@@ -86,10 +88,11 @@ pub(super) fn merge_remote_markets(
 }
 
 /// `local` with fresh ids where a drawing made here since the last save took the id of one made
-/// elsewhere: another tab or Mac counts from the same number. Ids are unique per chart, across
-/// markets (a layout's sync records are keyed by chart and id), and the merge matches by them, so
-/// without this one of the two drawings would be dropped. The drawing that was stored keeps its
-/// id, as in the sync engine. A drawing this version cannot read came from a row and keeps its own.
+/// elsewhere: builds that counted their ids give two drawings the same one. Ids are unique per
+/// chart, across markets (a layout's sync records are keyed by chart and id), and the merge matches
+/// by them, so without this one of the two drawings would be dropped. The drawing that was stored
+/// keeps its id, as in the sync engine. A drawing this version cannot read came from a row and
+/// keeps its own.
 fn renumber_new(
     base: &MarketDrawings,
     local: &MarketDrawings,
@@ -103,11 +106,6 @@ fn renumber_new(
         .sets()
         .flat_map(|(market, set)| set.iter().map(move |d| (d.stored_id(), (market, d))))
         .collect();
-    let mut fresh = [base, local, remote]
-        .into_iter()
-        .filter_map(MarketDrawings::highest_id)
-        .max()
-        .unwrap_or(0);
     let mut renumbered = MarketDrawings::default();
     for (market, drawings) in local.sets() {
         let set = drawings
@@ -123,8 +121,7 @@ fn renumber_new(
                 if !taken {
                     return drawing.clone();
                 }
-                fresh += 1;
-                drawing.clone().with_id(fresh)
+                drawing.clone().with_id(own::new_id())
             })
             .collect();
         renumbered.put(market, set);
@@ -141,8 +138,8 @@ pub(super) fn is_lockable(drawing: &Drawing) -> bool {
 impl ChartWorkspace {
     /// Applies drawing commands an MCP tool planned from [`Self::chart_data`] through the same
     /// path as the pointer, so they are one undo step and are saved like any other edit.
-    /// `next_free_id` is the first id the commands left unused; the chart's counter moves past it
-    /// (0 when the commands mint none).
+    /// `next_free_id` is the first id the commands left unused; the chart takes those below it as
+    /// used (0 when the commands mint none).
     pub fn apply_planned_drawings(
         &mut self,
         chart_id: u64,
@@ -206,6 +203,21 @@ impl ChartWorkspace {
         };
         self.tools.prefs = DrawingPrefs { cursor, ..now };
         self.tools.saved_prefs = self.tools.prefs;
+    }
+
+    /// Asks for a name to save `drawing`'s look under.
+    pub(super) fn ask_to_save_template(&mut self, drawing: &Drawing) {
+        let book = self.drawing_templates().book();
+        self.tools.template_save = TemplateSaveDialog::new(drawing, book);
+    }
+
+    pub(super) fn show_template_save(&mut self, ctx: &egui::Context) {
+        let Some(mut dialog) = self.tools.template_save.take() else {
+            return;
+        };
+        if dialog.show(ctx, self.drawing_templates()) {
+            self.tools.template_save = Some(dialog);
+        }
     }
 
     /// Opens the properties dialog of one drawing (replacing any other that was open).
@@ -422,21 +434,40 @@ impl ChartWorkspace {
         }
         match outcome {
             properties::Outcome::Open => self.tools.properties = Some(dialog),
-            properties::Outcome::Cancel => {}
-            properties::Outcome::Apply(drawing) => {
-                // Moving an anchor or editing the text leaves the tool's default alone.
-                if dialog.has_new_look() {
-                    self.remember_restyle([&*drawing]);
+            properties::Outcome::Cancel => {
+                if dialog.cancel_restores_look() {
+                    self.remember_stored_look(chart_id, drawing_id);
                 }
-                self.apply_drawing_commands(
-                    chart_id,
-                    vec![DrawingCommand::Replace {
+            }
+            properties::Outcome::Apply(drawing) => {
+                let drawing = *drawing;
+                // Moving an anchor or editing the text leaves the tool's default alone.
+                let command = if dialog.has_new_look() {
+                    DrawingCommand::Style {
                         id: drawing_id,
-                        drawing: *drawing,
-                    }],
-                );
+                        drawing,
+                        remember: true,
+                    }
+                } else {
+                    DrawingCommand::Replace {
+                        id: drawing_id,
+                        drawing,
+                    }
+                };
+                self.apply_drawing_commands(chart_id, vec![command]);
             }
         }
+    }
+
+    /// Makes the look the drawing has on the chart its tool's next default.
+    fn remember_stored_look(&mut self, chart_id: u64, drawing_id: u64) {
+        let stored = self
+            .charts
+            .iter()
+            .find(|chart| chart.id == chart_id)
+            .and_then(|chart| chart.drawings.iter().find(|d| d.id() == drawing_id))
+            .cloned();
+        self.remember_restyle(&stored);
     }
 
     /// Whether any chart has a drawing to lock, and whether every one of them is locked.
@@ -489,6 +520,8 @@ mod move_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Tool;
+    use crate::model::drawings::template::style_for;
     use crate::workspace::PersistedWorkspace;
     use crate::workspace::test_support::{
         candle, chart_with_drawings, drawing_ids, empty_workspace, rectangle, unreadable,
@@ -517,9 +550,7 @@ mod tests {
             .collect();
         let data = workspace.chart_data(chart_id).expect("market chart");
         assert_eq!(data.candles.len(), 20);
-        // The counter lags the stored drawing (the fixture bypassed it); minting still avoids it.
-        let first_id = crate::mcp::chart::data::next_free_id(data.drawings, data.next_drawing_id);
-        assert_eq!(first_id, 2);
+        let first_id = data.next_drawing_id;
         let anchor = |index: i64, price: PriceSpec| AnchorSpec {
             time_ms: 1_000_000 + index * minute + 5,
             price,
@@ -551,8 +582,12 @@ mod tests {
             planned.iter().cloned().map(DrawingCommand::Add).collect();
         workspace.apply_planned_drawings(chart_id, commands, first_id + 2);
 
-        assert_eq!(drawing_ids(&workspace, chart_id), [1, 2, 3]);
-        assert_eq!(workspace.chart_data(chart_id).unwrap().next_drawing_id, 4);
+        assert_eq!(
+            drawing_ids(&workspace, chart_id),
+            [1, first_id, first_id + 1]
+        );
+        let next = workspace.chart_data(chart_id).unwrap().next_drawing_id;
+        assert!(next != first_id && next != first_id + 1);
         // Times snapped to the bars' opens, prices read from the bars.
         let anchors = planned[0].anchors();
         assert_eq!(anchors[0].time_ms, 1_000_000 + 2 * minute);
@@ -573,11 +608,17 @@ mod tests {
         workspace.undo(&eframe::egui::Context::default());
         assert_eq!(drawing_ids(&workspace, chart_id), [1]);
         workspace.redo(&eframe::egui::Context::default());
-        assert_eq!(drawing_ids(&workspace, chart_id), [1, 2, 3]);
+        assert_eq!(
+            drawing_ids(&workspace, chart_id),
+            [1, first_id, first_id + 1]
+        );
 
         // A chart that is not there changes nothing.
         workspace.apply_planned_drawings(404, vec![DrawingCommand::Remove(1)], 50);
-        assert_eq!(drawing_ids(&workspace, chart_id), [1, 2, 3]);
+        assert_eq!(
+            drawing_ids(&workspace, chart_id),
+            [1, first_id, first_id + 1]
+        );
     }
 
     #[test]
@@ -749,6 +790,61 @@ mod tests {
         assert_eq!(empty.drawing_lock_state(), (false, false));
     }
 
+    /// Cancel takes back a look the chart showed, which on TradingView makes the drawing's own
+    /// look the tool's next default.
+    #[test]
+    fn the_dialogs_cancel_and_ok_set_the_default_to_the_look_the_drawing_is_left_with() {
+        let mut workspace = empty_workspace(17);
+        let chart = chart_with_drawings(&mut workspace, "BTCUSDT", &[1]);
+        let ctx = egui::Context::default();
+        let original = *rectangle(1, 100).style().expect("style");
+        let mut thick = original;
+        thick.stroke.width = 8.0;
+        let close_with = |workspace: &mut ChartWorkspace, key: Option<egui::Key>| {
+            workspace.open_drawing_properties(chart, 1);
+            let dialog = workspace.tools.properties.as_mut().expect("dialog");
+            if let Some(key) = key {
+                dialog.set_draft_style_for_test(thick);
+                let press = egui::Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                for events in [Vec::new(), vec![press]] {
+                    let input = egui::RawInput {
+                        events,
+                        ..Default::default()
+                    };
+                    let mut output = ctx.run_ui(input, |ui| {
+                        workspace.show_drawing_properties(ui.ctx());
+                    });
+                    output.textures_delta.clear();
+                }
+                assert!(workspace.tools.properties.is_none(), "{key:?} closes it");
+            }
+        };
+        // Another drawing of the tool made its own look the default.
+        let mut other = original;
+        other.stroke.width = 3.0;
+        workspace
+            .drawing_templates()
+            .remember(Tool::Rectangle, &other)
+            .expect("saved");
+
+        close_with(&mut workspace, Some(egui::Key::Escape));
+        let defaults = workspace.drawing_templates().defaults().clone();
+        assert_eq!(style_for(Tool::Rectangle, &defaults), original);
+
+        close_with(&mut workspace, Some(egui::Key::Enter));
+        let defaults = workspace.drawing_templates().defaults().clone();
+        assert_eq!(style_for(Tool::Rectangle, &defaults), thick);
+        workspace.undo(&ctx);
+        let defaults = workspace.drawing_templates().defaults().clone();
+        assert_eq!(style_for(Tool::Rectangle, &defaults), original);
+    }
+
     #[test]
     fn one_properties_dialog_at_a_time_and_none_for_a_locked_drawing() {
         let mut workspace = empty_workspace(15);
@@ -882,6 +978,26 @@ mod tests {
                 .collect()
         }
 
+        /// How many of the Ruler's measurements each chart holds.
+        fn rulers(&self) -> Vec<usize> {
+            let charts = self.workspace.charts.iter();
+            charts
+                .map(|chart| chart.drawings.iter().filter(|d| d.is_ruler()).count())
+                .collect()
+        }
+
+        /// Measures on chart `index` with the Ruler in hand.
+        fn rule_on(&mut self, index: usize) {
+            self.click(self.plot(index, -60.0), egui::Modifiers::NONE);
+            self.click(self.plot(index, 60.0), egui::Modifiers::NONE);
+        }
+
+        /// A point of chart `index`'s price axis.
+        fn axis(&self, index: usize) -> egui::Pos2 {
+            let card = self.workspace.charts[index].chart.snapshot_frame();
+            egui::pos2(card.right() - 10.0, card.center().y)
+        }
+
         fn measure_on(&mut self, index: usize) {
             self.click(self.plot(index, -60.0), egui::Modifiers::SHIFT);
             self.click(self.plot(index, 60.0), egui::Modifiers::NONE);
@@ -904,18 +1020,55 @@ mod tests {
     }
 
     #[test]
+    fn one_ruler_at_a_time_across_charts_with_keep_drawing_on() {
+        let mut grid = Grid::new();
+        grid.workspace.tools.prefs.keep_drawing = true;
+        grid.workspace.arm_tool(crate::model::Tool::Ruler);
+        grid.rule_on(0);
+        assert_eq!(grid.rulers(), [1, 0]);
+        grid.rule_on(0);
+        assert_eq!(grid.rulers(), [1, 0], "the next one replaces it");
+        grid.rule_on(1);
+        assert_eq!(grid.rulers(), [0, 1], "on another chart too");
+        assert_eq!(
+            grid.workspace.tools.active_tool(),
+            crate::model::Tool::Ruler
+        );
+        assert_eq!(grid.workspace.history.steps(), 0);
+    }
+
+    #[test]
+    fn with_keep_drawing_off_a_ruler_stays_until_the_press_that_puts_the_tool_down() {
+        let mut grid = Grid::new();
+        grid.workspace.tools.prefs.keep_drawing = false;
+        grid.workspace.arm_tool(crate::model::Tool::Ruler);
+        grid.rule_on(0);
+        // The other chart's axis neither takes the measurement off nor leaves the Ruler in hand
+        // without one, which would start another at the next press.
+        grid.click(grid.axis(1), egui::Modifiers::NONE);
+        assert_eq!(grid.rulers(), [1, 0]);
+        // A press on a plot puts it down, on the other chart as on its own.
+        for index in [0, 1] {
+            grid.workspace.arm_tool(crate::model::Tool::Ruler);
+            grid.rule_on(0);
+            grid.click(grid.plot(index, 0.0), egui::Modifiers::NONE);
+            assert_eq!(grid.rulers(), [0, 0], "pressed on chart {index}");
+            assert_eq!(
+                grid.workspace.tools.active_tool(),
+                crate::model::Tool::Cursor
+            );
+        }
+    }
+
+    #[test]
     fn any_press_on_another_chart_takes_the_measurement_off() {
         let mut grid = Grid::new();
-        let axis = |grid: &Grid, index: usize| {
-            let card = grid.workspace.charts[index].chart.snapshot_frame();
-            egui::pos2(card.right() - 10.0, card.center().y)
-        };
         // Its own price axis leaves it.
         grid.measure_on(0);
-        grid.click(axis(&grid, 0), egui::Modifiers::NONE);
+        grid.click(grid.axis(0), egui::Modifiers::NONE);
         assert_eq!(grid.measured(), [true, false]);
         // The other chart's price axis takes it off.
-        grid.click(axis(&grid, 1), egui::Modifiers::NONE);
+        grid.click(grid.axis(1), egui::Modifiers::NONE);
         assert_eq!(grid.measured(), [false, false]);
         // So does a right-click there.
         grid.measure_on(0);

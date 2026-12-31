@@ -45,7 +45,9 @@ pub fn on_tint(tint: Color32) -> Color32 {
 
 /// What the top of the sheet says about the market in focus.
 pub struct Hero<'a> {
+    /// The market's id, which its logo is looked up by.
     pub symbol: &'a str,
+    pub name: &'a str,
     /// Where the market's logo is looked up; none draws no logo.
     pub source: Option<DataSource>,
     /// `BASE / QUOTE`, once the venue has said what the market is.
@@ -79,7 +81,7 @@ pub fn market_hero(ui: &mut Ui, hero: &Hero) {
             f32::INFINITY,
         );
         let change = hero.change.as_ref().map(|(text, up)| {
-            let tint = if *up { theme::UP } else { theme::DOWN };
+            let tint = if *up { theme::up() } else { theme::down() };
             (
                 kit::galley(
                     ui,
@@ -111,14 +113,9 @@ pub fn market_hero(ui: &mut Ui, hero: &Hero) {
         }
     }
     let room = (rect.right() - left - right_width - 10.0).max(40.0);
-    // `symbol` is the market's id; its name is how the source writes it.
-    let name = hero.source.map_or_else(
-        || hero.symbol.to_owned(),
-        |source| source.display_symbol(hero.symbol),
-    );
     let symbol = kit::galley(
         ui,
-        &name,
+        hero.name,
         kit::size::BODY + 1.0,
         kit::SEMIBOLD,
         theme::text_primary(),
@@ -148,24 +145,13 @@ pub fn market_hero(ui: &mut Ui, hero: &Hero) {
 
 /// A label with a quiet hint at the other end of its line: `Limit price … Last 0.15670`.
 pub fn label_row(ui: &mut Ui, label: &str, hint: Option<&str>) {
-    ui.horizontal(|ui| {
-        ui.label(kit::text(
-            label,
-            kit::size::SUBHEADLINE,
-            kit::MEDIUM,
-            theme::text_secondary(),
-        ));
-        if let Some(hint) = hint {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.label(kit::text(
-                    hint,
-                    kit::size::SUBHEADLINE,
-                    kit::REGULAR,
-                    theme::text_tertiary(),
-                ));
-            });
-        }
-    });
+    kit::figure_row(
+        ui,
+        &kit::FigureRow {
+            kind: kit::RowKind::Field,
+            ..kit::FigureRow::new(label, hint.unwrap_or_default())
+        },
+    );
     ui.add_space(6.0);
 }
 
@@ -221,7 +207,7 @@ pub fn number_field(ui: &mut Ui, text: &mut String, input: &NumberInput, is_erro
     let (rect, background) =
         ui.allocate_exact_size(vec2(ui.available_width(), FIELD_HEIGHT), Sense::click());
     let (border, width) = if is_error {
-        (theme::with_alpha(theme::DOWN, 0.8), 1.5)
+        (theme::with_alpha(theme::down(), 0.8), 1.5)
     } else if focused {
         (theme::with_alpha(theme::text_secondary(), 0.8), 1.5)
     } else {
@@ -235,10 +221,6 @@ pub fn number_field(ui: &mut Ui, text: &mut String, input: &NumberInput, is_erro
         egui::Stroke::new(width, border),
         egui::StrokeKind::Inside,
     );
-    if background.clicked() {
-        ui.memory_mut(|memory| memory.request_focus(id));
-    }
-
     let mut edit = Edit::None;
     let before = text.clone();
     let buttons = if step.is_some() {
@@ -318,6 +300,11 @@ pub fn number_field(ui: &mut Ui, text: &mut String, input: &NumberInput, is_erro
         kit::REGULAR,
         field_width,
     );
+    // After the text box exists: its own press check gives up a focus taken before it, as the
+    // press was not on it, and the box is only as wide as its text.
+    if background.clicked() {
+        ui.memory_mut(|memory| memory.request_focus(id));
+    }
     if !unit.is_empty() {
         inner.add_space(6.0);
         inner.label(kit::text(
@@ -363,8 +350,8 @@ pub fn side_tabs(ui: &mut Ui, side: &mut Side) {
         egui::StrokeKind::Inside,
     );
     for (index, (value, label, tint)) in [
-        (Side::Buy, tr!("Buy"), theme::UP),
-        (Side::Sell, tr!("Sell"), theme::DOWN),
+        (Side::Buy, tr!("Buy"), theme::up()),
+        (Side::Sell, tr!("Sell"), theme::down()),
     ]
     .into_iter()
     .enumerate()
@@ -568,37 +555,65 @@ pub fn summary_card(ui: &mut Ui, rows: &[SummaryRow]) {
                 if index > 0 {
                     ui.add_space(8.0);
                 }
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    let (size, weight, color) = if row.strong {
-                        (kit::size::BODY, kit::SEMIBOLD, theme::text_primary())
-                    } else {
-                        (kit::size::BODY, kit::REGULAR, theme::text_secondary())
-                    };
-                    ui.label(kit::text(&row.label, size, weight, color));
-                    if let Some(info) = row.info {
-                        let response =
-                            icons::inline(ui, Icon::InfoCircle, 13.0, theme::text_tertiary());
-                        response.on_hover_text(info);
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let value_color = if row.value.starts_with('—') {
-                            theme::text_tertiary()
+                kit::figure_row(
+                    ui,
+                    &kit::FigureRow {
+                        label: &row.label,
+                        value: &row.value,
+                        kind: if row.strong {
+                            kit::RowKind::Total
                         } else {
-                            theme::text_primary()
-                        };
-                        ui.label(kit::text(
-                            &row.value,
-                            size,
-                            if row.strong {
-                                kit::SEMIBOLD
-                            } else {
-                                kit::MEDIUM
-                            },
-                            value_color,
-                        ));
-                    });
-                });
+                            kit::RowKind::Figure
+                        },
+                        muted: row.value.starts_with('—'),
+                        info: row.info,
+                    },
+                );
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ui::render_tests::Clicker;
+    use egui::Pos2;
+
+    const SCOPE: &str = "focus-test";
+
+    fn field(ui: &mut Ui, text: &mut String) {
+        let input = NumberInput {
+            scope: SCOPE,
+            placeholder: "Amount",
+            unit: "",
+            step: None,
+            start: None,
+        };
+        number_field(ui, text, &input, false);
+    }
+
+    fn focused(screen: &Clicker) -> bool {
+        let id = Id::unique(("trade-number-field", SCOPE));
+        screen.context().memory(|memory| memory.has_focus(id))
+    }
+
+    /// The rounded box looks like the input, so a press anywhere in it types into it, not only a
+    /// press on the typed text: the text box inside is only as wide as its text.
+    #[test]
+    fn a_press_in_the_blank_part_of_the_box_focuses_the_field() {
+        let mut text = "0.001".to_owned();
+        let mut screen = Clicker::new(vec2(400.0, 200.0));
+        screen.frame(Vec::new(), &mut |ui| field(ui, &mut text));
+        screen.click_at(Pos2::new(300.0, 20.0), &mut |ui| field(ui, &mut text));
+        assert!(focused(&screen), "no focus after a press at the blank end");
+    }
+
+    #[test]
+    fn a_press_on_the_text_focuses_the_field() {
+        let mut text = "0.001".to_owned();
+        let mut screen = Clicker::new(vec2(400.0, 200.0));
+        screen.frame(Vec::new(), &mut |ui| field(ui, &mut text));
+        screen.click_at(Pos2::new(24.0, 20.0), &mut |ui| field(ui, &mut text));
+        assert!(focused(&screen));
+    }
 }

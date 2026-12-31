@@ -210,7 +210,7 @@ impl PaperPanel {
                 chip: &parts.chip,
                 tabs: &parts.tabs,
                 overlay: Some(self.show_trading_on_charts),
-                can_order: account.is_some(),
+                new_order: Some(account.is_some()),
                 more: &parts.more,
                 settings_tip: tr!("Paper trading settings"),
             },
@@ -258,11 +258,7 @@ impl PaperPanel {
             kit::panel_divider(ui);
             let context = TableContext {
                 currency,
-                // The offset now, as the portfolio tables use: rows from the other side of a
-                // daylight-saving change show an hour off.
-                utc_offset_secs: crate::service::system::timezone::local_utc_offset_secs(
-                    crate::clock::now_ms(),
-                ),
+                utc_offset: crate::model::timezone::effective_offset_secs,
             };
             match self.header.tab {
                 PaperTab::Positions => {
@@ -459,7 +455,7 @@ impl PaperPanel {
                 .request_repaint_after(PanelNotice::LINGER.saturating_sub(notice.since.elapsed()));
         }
         let (tint, icon) = if notice.is_error {
-            (crate::ui::theme::DOWN, Icon::TriangleFill)
+            (crate::ui::theme::down(), Icon::TriangleFill)
         } else {
             (crate::ui::theme::text_secondary(), Icon::InfoCircle)
         };
@@ -729,13 +725,13 @@ fn bulk_failure_text<T>(
 
 fn error_banner(ui: &mut egui::Ui, message: &str) {
     egui::Frame::new()
-        .fill(crate::ui::theme::DOWN.gamma_multiply(0.14))
+        .fill(crate::ui::theme::down().gamma_multiply(0.14))
         .inner_margin(egui::Margin::symmetric(12, 8))
         .show(ui, |ui| {
             ui.label(
                 egui::RichText::new(message)
                     .small()
-                    .color(crate::ui::theme::DOWN),
+                    .color(crate::ui::theme::down()),
             );
         });
 }

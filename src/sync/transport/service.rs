@@ -309,6 +309,10 @@ struct Nowhere;
 
 impl SyncTransport for Nowhere {
     fn send(&mut self, _command: super::TransportCommand) {}
+
+    fn server_modified(&self, _system_fields: &[u8]) -> Option<i64> {
+        None
+    }
 }
 
 /// The Worker's origin as typed: spaces and a trailing slash dropped, `https://` added when no
