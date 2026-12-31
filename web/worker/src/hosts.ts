@@ -15,6 +15,11 @@ export const VENUE_HOSTS: readonly string[] = [
   // Binance's unrestricted market-data mirrors (crates/net-web relay.rs binance_mirror).
   "data-api.binance.vision",
   "data-stream.binance.vision",
+  "data.binance.vision",
+  "open-api.bingx.com",
+  "open-api-swap.bingx.com",
+  "open-api-ws.bingx.com",
+  "demo.dxfeed.com",
   "api.bitget.com",
   "ws.bitget.com",
   "api.bitvavo.com",
@@ -40,6 +45,7 @@ export const VENUE_HOSTS: readonly string[] = [
   "api.robinhood.com",
   "nummus.robinhood.com",
   "api.tiingo.com",
+  "api.twelvedata.com",
   "biquote.io",
   "clob.polymarket.com",
   "data-api.polymarket.com",
@@ -60,6 +66,10 @@ export const VENUE_HOSTS: readonly string[] = [
   // Company fundamentals (the degenview-fundamentals crate).
   "data.sec.gov",
   "www.sec.gov",
+  // Crypto news (service::news).
+  "cointelegraph.com",
+  "decrypt.co",
+  "www.theblock.co",
   "www.okx.com",
   "ws.okx.com",
 ];
@@ -95,6 +105,7 @@ export const IMAGE_HOSTS: readonly string[] = [
   "kalshi-public-docs.s3.amazonaws.com",
   "i.ibb.co",
   "pbs.twimg.com",
+  "unavatar.io",
 ];
 
 function listed(host: string, entries: Iterable<string>): boolean {

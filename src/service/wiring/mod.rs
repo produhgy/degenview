@@ -17,10 +17,15 @@ mod clock;
 #[cfg(not(target_arch = "wasm32"))]
 mod credentials;
 mod diagnostics;
+// No page can open the socket Trader Workstation listens on: its venue says it is not running.
+#[cfg_attr(target_arch = "wasm32", path = "gateway/web.rs")]
+pub mod gateway;
 mod http;
 mod legs;
 #[cfg(not(target_arch = "wasm32"))]
 mod socket;
+
+pub(crate) use cache::SharedLookups;
 
 use degenview_market::catalog::registry::Registry;
 use degenview_market::ports::context::MarketContext;
@@ -36,6 +41,7 @@ fn context() -> MarketContext {
         socket: Arc::new(socket::NetSocket::default()),
         #[cfg(target_arch = "wasm32")]
         socket: Arc::new(degenview_net_web::web::web_socket()),
+        gateway: gateway(),
         clock: Arc::new(clock::SystemClock),
         #[cfg(not(target_arch = "wasm32"))]
         credentials: Arc::new(credentials::KeychainCredentials::app()),
@@ -48,7 +54,15 @@ fn context() -> MarketContext {
         catalogs: Arc::default(),
         legs: Arc::new(legs::AppLegs),
         series: crate::service::custom::library(),
+        terminal: crate::service::metatrader::bridge(),
+        dxlink: crate::service::dxfeed::link(),
     }
+}
+
+/// The one connection to Trader Workstation or IB Gateway.
+fn gateway() -> Arc<gateway::TwsGateway> {
+    static GATEWAY: OnceLock<Arc<gateway::TwsGateway>> = OnceLock::new();
+    GATEWAY.get_or_init(Arc::default).clone()
 }
 
 /// The app's venues and the registry of the catalogs they were built with.

@@ -41,19 +41,6 @@ impl<T: Transport> WebHttp<T> {
         Self { config, transport }
     }
 
-    /// The bytes of a successful answer to a GET (an image: a coin's logo, a venue's icon). The
-    /// page is cross-origin isolated, so it loads nothing from another origin itself; this goes
-    /// through the relay like every other request.
-    pub fn get_bytes(&self, request: &Request<'_>) -> Result<Vec<u8>, Error> {
-        self.take_turn(request);
-        Self::heed_pause(request)?;
-        let answered = self.send_as("GET", request, None, true)?;
-        if !(200..300).contains(&answered.status) {
-            return Err(Error::Status(answered.status));
-        }
-        Ok(answered.bytes.unwrap_or_else(|| answered.body.into_bytes()))
-    }
-
     fn send(
         &self,
         method: &str,
@@ -240,6 +227,19 @@ impl<T: Transport> Http for WebHttp<T> {
             }
         }
         Err(last)
+    }
+
+    /// The bytes of a successful answer to a GET (a file, or an image: a coin's logo, a venue's icon). The
+    /// page is cross-origin isolated, so it loads nothing from another origin itself; this goes
+    /// through the relay like every other request.
+    fn get_bytes(&self, request: &Request<'_>) -> Result<Vec<u8>, Error> {
+        self.take_turn(request);
+        Self::heed_pause(request)?;
+        let answered = self.send_as("GET", request, None, true)?;
+        if !(200..300).contains(&answered.status) {
+            return Err(Error::Status(answered.status));
+        }
+        Ok(answered.bytes.unwrap_or_else(|| answered.body.into_bytes()))
     }
 
     fn get_raw(&self, request: &Request<'_>) -> Result<Answer, Error> {

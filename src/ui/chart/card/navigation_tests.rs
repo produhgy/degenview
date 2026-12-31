@@ -281,7 +281,7 @@ fn the_plot_map_agrees_with_what_was_drawn() {
         price: (probe.minimum + probe.maximum) / 2.0,
     };
 
-    let [x, y] = map.fraction(anchor);
+    let [x, y] = map.fraction(anchor, true);
 
     let at = probe.plot.left() + x * probe.plot.width();
     assert!(
@@ -291,7 +291,15 @@ fn the_plot_map_agrees_with_what_was_drawn() {
     );
     let at = probe.plot.top() + y * probe.plot.height();
     assert!((at - rig.y_of(anchor.price)).abs() < 0.5);
-    assert!((map.time_at(x) - anchor.time_ms).abs() < 1_000);
+    assert_eq!(map.time_at(x, anchor.time_ms, true), anchor.time_ms);
+    // A time inside the bar is drawn on it, and comes back as it was.
+    let inside = anchor.time_ms + 1_000;
+    let within = crate::model::drawings::Anchor {
+        time_ms: inside,
+        ..anchor
+    };
+    assert_eq!(map.fraction(within, true), [x, y]);
+    assert_eq!(map.time_at(x, inside, true), inside);
     assert!(close(map.price_at(y, 0.0), anchor.price));
     assert!(map.price_at(y, 40.0) > anchor.price);
 }
@@ -520,12 +528,12 @@ fn a_drag_has_no_dead_zone_and_no_jump_on_release() {
 }
 
 #[test]
-fn a_vertical_drag_moves_the_prices_and_turns_autoscale_off() {
+fn a_vertical_drag_moves_the_prices_once_auto_is_off() {
     let mut rig = Rig::new();
+    rig.card.toggle_price_autoscale();
     let before = rig.range();
     let from = rig.in_plot();
     rig.drag(from, Vec2::new(0.0, 60.0));
-    assert!(!rig.card.viewport.vertical.is_auto());
     rig.frames(&[]);
     let after = rig.range();
     assert!(after.0 > before.0 && after.1 > before.1);
@@ -543,6 +551,7 @@ fn on_an_inverted_scale_a_drag_still_carries_the_chart_with_the_pointer() {
     let mut rig = Rig::new();
     rig.card.set_scale_inverted(true);
     rig.frames(&[]);
+    rig.card.toggle_price_autoscale();
     let before = rig.range();
     let from = rig.in_plot();
     rig.drag(from, Vec2::new(0.0, 60.0));
@@ -560,23 +569,12 @@ fn on_an_inverted_scale_a_drag_still_carries_the_chart_with_the_pointer() {
 }
 
 #[test]
-fn a_horizontal_drag_leaves_autoscale_on() {
+fn a_drag_of_the_plot_leaves_auto_on_however_far_it_strays_vertically() {
     let mut rig = Rig::new();
     let from = rig.in_plot();
-    rig.press(from);
-    rig.drag_to(from, from + Vec2::new(120.0, 2.0));
-    rig.release(from + Vec2::new(120.0, 2.0));
-    assert!(rig.card.viewport.vertical.is_auto());
+    rig.drag(from, Vec2::new(120.0, 60.0));
     assert!(rig.offset() > 0.0);
-}
-
-#[test]
-fn a_diagonal_drag_moves_both_ways() {
-    let mut rig = Rig::new();
-    let from = rig.in_plot();
-    rig.drag(from, Vec2::new(-60.0, -50.0));
-    assert!(rig.offset() < 0.0);
-    assert!(!rig.card.viewport.vertical.is_auto());
+    assert!(rig.card.prices_fit_screen());
 }
 
 #[test]
@@ -1351,6 +1349,43 @@ fn a_new_bar_does_not_move_a_chart_scrolled_back() {
     assert!(close(f64::from(x_at_time(&rig, 350)), f64::from(before)));
 }
 
+/// A replay cuts the newest bars away: a start picked in history stays where it was picked.
+#[test]
+fn cutting_the_series_holds_a_view_that_was_off_the_newest_bar_on_its_bars() {
+    let mut rig = Rig::new();
+    rig.card.viewport.horizontal.right_offset = 200.0;
+    rig.frames(&[]);
+    let picked = x_at_time(&rig, 150);
+    rig.candles.truncate(151);
+    rig.frames(&[]);
+    assert!(close(f64::from(x_at_time(&rig, 150)), f64::from(picked)));
+}
+
+#[test]
+fn leaving_a_replay_closes_the_empty_space_its_start_left() {
+    let mut rig = Rig::new();
+    rig.card.viewport.horizontal.right_offset = 200.0;
+    rig.frames(&[]);
+    let all = rig.candles.clone();
+    rig.card.set_series_cutoff(Some(all[150].open_time));
+    rig.candles.truncate(151);
+    rig.frames(&[]);
+    rig.card.set_series_cutoff(None);
+    rig.candles = all;
+    rig.frames(&[]);
+    assert_eq!(rig.offset(), 0.0);
+}
+
+#[test]
+fn a_series_cut_to_before_the_view_brings_the_view_to_its_newest_bar() {
+    let mut rig = Rig::new();
+    rig.card.viewport.horizontal.right_offset = 11.0;
+    rig.frames(&[]);
+    rig.candles.truncate(200);
+    rig.frames(&[]);
+    assert_eq!(rig.offset(), 0.0);
+}
+
 #[test]
 fn a_chart_held_on_the_newest_bar_follows_it() {
     let mut rig = Rig::new();
@@ -1730,6 +1765,7 @@ fn demonstration_leaves_the_drawings_alone_and_the_axes_working() {
             time_ms: 390 * HOUR,
             price: 140.0,
         },
+        pane: None,
     });
     let axis = rig.on_price_axis();
     rig.drag(axis, Vec2::new(-40.0, -60.0));
@@ -3066,6 +3102,71 @@ mod right_click {
                 }
             }
         }
+    }
+
+    fn pane_zoom(rig: &Rig) -> f64 {
+        rig.card.pine_instances()[0].pane.zoom.unwrap_or(1.0)
+    }
+
+    #[test]
+    fn dragging_a_pane_axis_stretches_that_pane_alone() {
+        let (mut rig, pane) = with_pane();
+        let axis = Pos2::new(rig.rect.right() - 20.0, pane.y);
+        let (price, offset) = (rig.card.viewport.vertical, rig.offset());
+
+        rig.frame(vec![egui::Event::PointerMoved(axis)]);
+        rig.frame(Vec::new());
+        assert_eq!(rig.cursor, egui::CursorIcon::ResizeVertical);
+        rig.drag(axis, Vec2::new(30.0, -60.0));
+        let taller = pane_zoom(&rig);
+        assert!(taller > 1.0, "up makes the values taller: {taller}");
+        assert_eq!(rig.card.viewport.vertical, price, "the price scale stays");
+        assert_eq!(rig.offset(), offset, "no sideways pan");
+
+        rig.drag(axis, Vec2::new(0.0, 60.0));
+        assert!((pane_zoom(&rig) - 1.0).abs() < 1e-6, "and back down");
+
+        rig.press(axis);
+        rig.drag_to(axis, axis - Vec2::new(0.0, 40.0));
+        rig.frame(vec![egui::Event::Key {
+            key: egui::Key::Escape,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }]);
+        rig.release(axis - Vec2::new(0.0, 40.0));
+        assert!((pane_zoom(&rig) - 1.0).abs() < 1e-6, "Escape puts it back");
+    }
+
+    #[test]
+    fn a_pane_axis_takes_the_wheel_and_double_click_and_reset_put_it_back() {
+        let (mut rig, pane) = with_pane();
+        let axis = Pos2::new(rig.rect.right() - 20.0, pane.y);
+        let visible = rig.card.viewport.horizontal.visible;
+
+        rig.frame(vec![egui::Event::PointerMoved(axis)]);
+        rig.wheel(Vec2::new(0.0, 100.0), Modifiers::NONE);
+        assert!(pane_zoom(&rig) > 1.0);
+        assert_eq!(rig.card.viewport.horizontal.visible, visible);
+        assert!(rig.card.viewport.vertical.is_default());
+
+        let wheeled = pane_zoom(&rig);
+        rig.frame(vec![egui::Event::Zoom(1.25)]);
+        assert!(pane_zoom(&rig) > wheeled, "spreading the fingers too");
+        assert_eq!(rig.card.viewport.horizontal.visible, visible);
+
+        // Past the time of one double click, so the next two are a pair of their own.
+        rig.time += 1.0;
+        for _ in 0..2 {
+            rig.frame(vec![rig.button(axis, true)]);
+            rig.frame(vec![rig.button(axis, false)]);
+        }
+        assert_eq!(rig.card.pine_instances()[0].pane.zoom, None);
+
+        rig.drag(axis, Vec2::new(0.0, -60.0));
+        rig.card.reset_view();
+        assert_eq!(rig.card.pine_instances()[0].pane.zoom, None);
     }
 
     #[test]

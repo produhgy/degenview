@@ -1,6 +1,7 @@
 //! biquote's keyless `/api/calendar`: releases of every economy, over the rolling window the
 //! provider keeps (about 90 days back and 90 ahead, measured 2026-12-19). Charts ask for the
-//! important ones of the whole window, the calendar panel for all of one week.
+//! important ones of the whole window (and the medium ones, where a chart marks those), the
+//! calendar panel for all of one week.
 //!
 //! One answer holds at most [`PAGE`] events and names no next page, so the window is asked for in
 //! stretches of [`STRETCH_DAYS`], and a stretch whose answer is full is halved and asked again.
@@ -18,8 +19,12 @@ use std::collections::HashSet;
 const URL: &str = "https://biquote.io/api/calendar";
 /// The most the provider answers with.
 const PAGE: usize = 500;
-/// How far either side of today the provider keeps releases.
-const WINDOW_DAYS: i64 = 92;
+/// How far either side of today releases are asked for: a little past what the provider keeps.
+pub const WINDOW_DAYS: i64 = 92;
+/// How far back the provider keeps releases, to the hour: older ones are gone.
+pub const HISTORY_DAYS: i64 = 90;
+/// How far ahead its schedule can be counted on to be whole (87 to 90 days, as measured).
+pub const SCHEDULE_DAYS: i64 = 85;
 /// The days asked for at once: a month of important releases is well under a page.
 const STRETCH_DAYS: i64 = 30;
 const DAY_MS: i64 = 86_400_000;
@@ -45,20 +50,13 @@ struct Row {
     sector: Option<String>,
 }
 
-/// What a request asks for: the important releases only, or every one.
-#[derive(Clone, Copy)]
-enum Rated {
-    High,
-    Any,
-}
-
 /// Fetches the page at a URL.
 pub type Get<'a> = dyn Fn(&str) -> Result<String, Error> + 'a;
 
-/// Every important release of the provider's window around `now_ms`, oldest first.
-pub fn fetch(now_ms: i64, get: &Get) -> Result<Vec<EconomicEvent>, Error> {
+/// Every release of the provider's window around `now_ms` rated `at_least`, oldest first.
+pub fn fetch(now_ms: i64, at_least: Importance, get: &Get) -> Result<Vec<EconomicEvent>, Error> {
     let today = now_ms.div_euclid(DAY_MS);
-    days(today - WINDOW_DAYS, today + WINDOW_DAYS, Rated::High, get)
+    days(today - WINDOW_DAYS, today + WINDOW_DAYS, at_least, get)
 }
 
 /// Every release of the week from `monday` (a day counted from 1970), whatever its rating, oldest
@@ -66,7 +64,26 @@ pub fn fetch(now_ms: i64, get: &Get) -> Result<Vec<EconomicEvent>, Error> {
 pub fn fetch_week(monday: i64, get: &Get) -> Result<Vec<EconomicEvent>, Error> {
     // The provider's `to` takes its first midnight only: the Monday after the week is wholly
     // asked for with the day after it.
-    days(monday - 1, monday + 8, Rated::Any, get)
+    days(monday - 1, monday + 8, Importance::None, get)
+}
+
+/// Every release from day `first` to day `last`, both whole and counted from 1970 in UTC, oldest
+/// first: the important ones only with `high_only`.
+pub fn fetch_range(
+    first: i64,
+    last: i64,
+    high_only: bool,
+    get: &Get,
+) -> Result<Vec<EconomicEvent>, Error> {
+    let at_least = if high_only {
+        Importance::High
+    } else {
+        Importance::None
+    };
+    // The provider's `to` takes its first midnight only.
+    let mut events = days(first, last + 1, at_least, get)?;
+    events.retain(|event| (first..=last).contains(&event.at_ms.div_euclid(DAY_MS)));
+    Ok(events)
 }
 
 /// The economies the calendar carries, by name.
@@ -85,13 +102,18 @@ fn countries_of(answer: &str) -> Result<Vec<Country>, Error> {
 }
 
 /// The releases from day `first` to day `end`, asked for a stretch at a time.
-fn days(first: i64, end: i64, rated: Rated, get: &Get) -> Result<Vec<EconomicEvent>, Error> {
+fn days(
+    first: i64,
+    end: i64,
+    at_least: Importance,
+    get: &Get,
+) -> Result<Vec<EconomicEvent>, Error> {
     let mut from = first;
     let mut seen = HashSet::new();
     let mut events = Vec::new();
     while from < end {
         let to = (from + STRETCH_DAYS).min(end);
-        stretch(from, to, rated, get, &mut seen, &mut events)?;
+        stretch(from, to, at_least, get, &mut seen, &mut events)?;
         from = to;
     }
     events.sort_by_key(|event| event.at_ms);
@@ -102,14 +124,17 @@ fn days(first: i64, end: i64, rated: Rated, get: &Get) -> Result<Vec<EconomicEve
 fn stretch(
     from: i64,
     to: i64,
-    rated: Rated,
+    at_least: Importance,
     get: &Get,
     seen: &mut HashSet<String>,
     events: &mut Vec<EconomicEvent>,
 ) -> Result<(), Error> {
-    let only = match rated {
-        Rated::High => "importance=high&",
-        Rated::Any => "",
+    // The provider's filter is a threshold: `medium` answers with the high ones too.
+    let only = match at_least {
+        Importance::High => "importance=high&",
+        Importance::Medium => "importance=medium&",
+        Importance::Low => "importance=low&",
+        Importance::None => "",
     };
     let url = format!(
         "{URL}?{only}limit={PAGE}&from={}&to={}",
@@ -121,8 +146,8 @@ fn stretch(
     // A full page may have left releases out; two days is as short as a stretch gets.
     if rows.len() >= PAGE && to - from > 2 {
         let half = from + (to - from) / 2;
-        stretch(from, half, rated, get, seen, events)?;
-        return stretch(half, to, rated, get, seen, events);
+        stretch(from, half, at_least, get, seen, events)?;
+        return stretch(half, to, at_least, get, seen, events);
     }
     for row in rows {
         let Ok(row) = serde_json::from_value::<Row>(row) else {
@@ -132,11 +157,7 @@ fn stretch(
         if !seen.insert(row.id.clone()) {
             continue;
         }
-        events.extend(
-            event(row).filter(|event| {
-                matches!(rated, Rated::Any) || event.importance == Importance::High
-            }),
-        );
+        events.extend(event(row).filter(|event| event.importance >= at_least));
     }
     Ok(())
 }

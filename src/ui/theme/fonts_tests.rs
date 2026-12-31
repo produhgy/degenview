@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 const FONT: &[u8] = include_bytes!("../../../assets/fonts/JetBrainsMonoNL-Regular.ttf");
 const INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+const INTER_SEMIBOLD: &[u8] = include_bytes!("../../../assets/fonts/Inter-SemiBold.ttf");
 const NOTO: &[u8] = include_bytes!("../../../assets/fonts/NotoSansSymbols2-subset.ttf");
 const NOTO_SC: &[u8] = include_bytes!("../../../assets/fonts/NotoSansSC-language-names.otf");
 const NOTO_SC_LICENCE: &str = include_str!("../../../assets/fonts/OFL-NotoSansSC.txt");
@@ -25,6 +26,7 @@ const LICENSING: &str = include_str!("../../../docs/licensing.md");
 const BUNDLE_SCRIPT: &str = include_str!("../../../tools/bundle.sh");
 const FLATPAK: &str = include_str!("../../../packaging/flatpak/es.nico.degenview.yml");
 const RELEASE: &str = include_str!("../../../.github/workflows/release.yml");
+const WINDOWS_PACKAGE: &str = include_str!("../../../tools/windows-sign.sh");
 
 fn sha256(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
@@ -53,15 +55,25 @@ fn the_font_is_the_file_the_readme_describes() {
 }
 
 #[test]
-fn the_ui_font_is_the_file_the_readme_describes() {
-    let line = FONTS_README
-        .lines()
-        .find(|line| line.starts_with("sha256 ") && line.contains("Inter-Regular.ttf"))
-        .expect("the README states Inter's hash");
-    assert!(line.contains(&sha256(INTER)), "{} vs {line}", sha256(INTER));
-    assert!(FONTS_README.contains("411,640 bytes"));
-    assert_eq!(INTER.len(), 411_640);
-    assert_eq!(&INTER[..4], &[0, 1, 0, 0], "a static TrueType font");
+fn the_ui_fonts_are_the_files_the_readme_describes() {
+    for (name, font, size, bytes) in [
+        ("Inter-Regular.ttf", INTER, 411_640, "411,640 bytes"),
+        (
+            "Inter-SemiBold.ttf",
+            INTER_SEMIBOLD,
+            419_744,
+            "419,744 bytes",
+        ),
+    ] {
+        let line = FONTS_README
+            .lines()
+            .find(|line| line.starts_with("sha256 ") && line.contains(name))
+            .expect("the README states Inter's hashes");
+        assert!(line.contains(&sha256(font)), "{} vs {line}", sha256(font));
+        assert!(FONTS_README.contains(bytes));
+        assert_eq!(font.len(), size);
+        assert_eq!(&font[..4], &[0, 1, 0, 0], "a static TrueType font");
+    }
 }
 
 #[test]
@@ -174,6 +186,7 @@ fn every_file_the_readmes_point_at_exists() {
         "assets/fonts/JetBrainsMonoNL-Regular.ttf",
         "assets/fonts/NotoSansSymbols2-subset.ttf",
         "assets/fonts/Inter-Regular.ttf",
+        "assets/fonts/Inter-SemiBold.ttf",
         "assets/fonts/NotoSansSC-language-names.otf",
         "assets/fonts/OFL-NotoSansSC.txt",
         "assets/fonts/NotoSansDevanagari-Regular.ttf",
@@ -199,6 +212,7 @@ fn the_licence_texts_ship_with_every_kind_of_download() {
         ("the macOS bundle script", BUNDLE_SCRIPT),
         ("the Flatpak manifest", FLATPAK),
         ("the release workflow", RELEASE),
+        ("the Windows packaging script", WINDOWS_PACKAGE),
     ] {
         assert!(
             text.contains("OFL-JetBrainsMono.txt"),
@@ -220,11 +234,6 @@ fn the_licence_texts_ship_with_every_kind_of_download() {
     }
     assert!(BUNDLE_SCRIPT.contains("Contents/Resources/Licenses"));
     assert!(FLATPAK.contains("/app/share/licenses/es.nico.degenview"));
-    // Linux and Windows archives both.
-    assert_eq!(RELEASE.matches("OFL-JetBrainsMono.txt").count(), 2);
-    assert_eq!(RELEASE.matches("OFL-Inter.txt").count(), 2);
-    assert_eq!(RELEASE.matches("OFL-NotoSansSC.txt").count(), 2);
-    assert_eq!(RELEASE.matches("OFL-NotoSansDevanagari.txt").count(), 2);
 }
 
 #[test]

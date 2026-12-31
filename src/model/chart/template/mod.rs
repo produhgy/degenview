@@ -14,6 +14,7 @@
 
 use crate::i18n::{tr, tr_n};
 use crate::model::ChartAppearance;
+use crate::model::chart::appearance::{FACTORY_BEARISH, FACTORY_BULLISH};
 use crate::model::chart::canvas::{
     BackgroundAppearance, BackgroundMode, ChartCanvas, ChartMargins, LineAppearance,
     ScaleAppearance, ScaleTextSize, WatermarkAppearance, WatermarkMode,
@@ -227,6 +228,8 @@ fn default_dark() -> ChartAppearance {
             },
             ..ChartCanvas::default()
         },
+        bullish: Some(FACTORY_BULLISH),
+        bearish: Some(FACTORY_BEARISH),
         ..ChartAppearance::default()
     }
 }
@@ -258,6 +261,8 @@ fn default_light() -> ChartAppearance {
             },
             ..ChartCanvas::default()
         },
+        bullish: Some(FACTORY_BULLISH),
+        bearish: Some(FACTORY_BEARISH),
         ..ChartAppearance::default()
     }
 }
@@ -291,8 +296,8 @@ fn minimal() -> ChartAppearance {
 
 fn high_contrast() -> ChartAppearance {
     ChartAppearance {
-        bullish: [0, 230, 118],
-        bearish: [255, 61, 87],
+        bullish: Some([0, 230, 118]),
+        bearish: Some([255, 61, 87]),
         canvas: ChartCanvas {
             background: BackgroundAppearance {
                 mode: BackgroundMode::Solid,
@@ -359,14 +364,11 @@ fn presentation() -> ChartAppearance {
     }
 }
 
-/// The preset new charts start from until the user picks another look (or none): Default Dark.
-pub const DEFAULT_PRESET: TemplateId = 1;
-
 /// The presets, in the order the menu lists them. Their ids are small and fixed, below any id
 /// [`new_user_id`] hands out.
 pub const BUILT_INS: [BuiltIn; 5] = [
     BuiltIn {
-        id: DEFAULT_PRESET,
+        id: 1,
         name: "Default Dark",
         description: "The dark palette, with its colors set so they stay put in a light app.",
         build: default_dark,
@@ -462,6 +464,15 @@ impl TemplateBook {
         self.entries().into_iter().find(|entry| entry.id == id)
     }
 
+    /// The saved template called `name`, ignoring case and surrounding space: the one a new save
+    /// under that name could replace. A preset is never one.
+    pub fn named(&self, name: &str) -> Option<&ChartAppearanceTemplate> {
+        let lowered = name.trim().to_lowercase();
+        self.templates
+            .iter()
+            .find(|template| template.name.to_lowercase() == lowered)
+    }
+
     fn name_taken(&self, name: &str, except: Option<TemplateId>) -> bool {
         let lowered = name.to_lowercase();
         BUILT_INS
@@ -545,8 +556,8 @@ impl TemplateBook {
         Ok(())
     }
 
-    /// Replaces a template's look with `appearance`, keeping its name. Explicit: nothing calls
-    /// this but the "Update from this chart" action.
+    /// Replaces a template's look with `appearance`, keeping its name. Explicit: only "Update
+    /// from this chart" and a confirmed save under the same name do this.
     pub fn update_appearance(
         &mut self,
         id: TemplateId,
@@ -556,6 +567,23 @@ impl TemplateBook {
         let template = self.saved_mut(id)?;
         template.appearance = *appearance;
         template.updated_at = now_ms;
+        Ok(())
+    }
+
+    /// Saves over a template: it keeps its name and takes `appearance`, and `description` unless
+    /// that is blank.
+    pub fn save_over(
+        &mut self,
+        id: TemplateId,
+        description: &str,
+        appearance: &ChartAppearance,
+        now_ms: i64,
+    ) -> Result<(), TemplateError> {
+        let description = clean_description(description)?;
+        self.update_appearance(id, appearance, now_ms)?;
+        if description.is_some() {
+            self.saved_mut(id)?.description = description;
+        }
         Ok(())
     }
 

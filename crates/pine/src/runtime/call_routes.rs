@@ -210,7 +210,7 @@ impl Session {
             name,
             &args,
             &mut self.working,
-            &context.bar,
+            context,
             &self.drawing_limits,
             range,
         )
@@ -273,6 +273,7 @@ impl Session {
             self.mintick,
             self.bar_seconds,
             &context.bar,
+            context.time,
         )? {
             self.emit(event);
         }

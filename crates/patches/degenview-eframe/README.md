@@ -1,8 +1,8 @@
 # degenview-eframe
 
 > **This is a fork.** It is [`eframe`](https://github.com/emilk/egui/tree/main/crates/eframe) 0.37.0
-> from the [egui](https://github.com/emilk/egui) project (Emil Ernerfeldt and contributors) with three
-> small window fixes, published for [DegenView](https://github.com/degenview/degenview). It is not
+> from the [egui](https://github.com/emilk/egui) project (Emil Ernerfeldt and contributors) with four
+> small fixes, published for [DegenView](https://github.com/degenview/degenview). It is not
 > affiliated with or endorsed by the egui project. If you do not need the fixes, use
 > [`eframe`](https://crates.io/crates/eframe).
 
@@ -69,6 +69,18 @@ its first paint (fix 2) is not `hidden`, so it still paints and is shown. Textur
 skipped viewport wait for the next painted one, as for a minimized window. The change is the `paint`
 rule in `src/native/wgpu_integration.rs` and `src/native/glow_integration.rs`; the `is_wayland`
 helpers that only it used are gone.
+
+### 4. No raw mouse and keyboard input on Windows
+
+winit registers all mice and keyboards for raw input (`RegisterRawInputDevices`) when it makes the
+event loop. Only `DeviceEvent`s come from it, and keyboard and pointer input reach the app through
+ordinary window messages. Raw keyboard input is also what keyloggers register for, which antivirus
+heuristics look at ([degenview/degenview#1186](https://github.com/degenview/degenview/issues/1186)).
+
+`create_event_loop` in `src/native/run.rs` takes the registration back right after winit made it.
+On Windows `egui::Event::MouseMoved` is therefore never sent and `PointerState::motion` is `None`;
+`Response::drag_motion` falls back to the pointer's movement. An app that needs unaccelerated mouse
+motion should use upstream. Other platforms are unchanged.
 
 ## Base
 

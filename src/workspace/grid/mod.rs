@@ -8,7 +8,7 @@ mod preset;
 mod tests;
 
 use super::chart::displayed_candles;
-use super::{ChartWorkspace, events};
+use super::{ChartWorkspace, events, news};
 use crate::host::paper::PaperHost;
 use crate::model::cursor::CursorMode;
 use crate::model::watchlist::WatchlistError;
@@ -29,24 +29,14 @@ enum ChartCommand {
     Settings(u64),
     Remove(u64),
     Indicator(u64, crate::ui::chart::indicator_action::Action),
+    /// A button of a chart's error card.
+    Recover(u64, ui::ErrorAction),
     Move {
         chart_id: u64,
         to_column: u64,
         before: Option<u64>,
     },
     NewColumn(u64),
-}
-
-/// The crosshair as it stays while the pointer is on `chart_id`'s overlay card, which takes the
-/// pointer from the plot: where it was, drawn as readouts only. Only the chart that owned the
-/// crosshair keeps it.
-fn freeze(previous: Option<CrosshairInfo>, chart_id: u64) -> Option<CrosshairInfo> {
-    previous
-        .filter(|crosshair| crosshair.owner_id == chart_id)
-        .map(|crosshair| CrosshairInfo {
-            frozen: true,
-            ..crosshair
-        })
 }
 
 /// What a star or membership toggle has to report: finding the market already in (or already out
@@ -120,6 +110,12 @@ impl ChartWorkspace {
         // One reading of the clock for every chart of the frame, so the countdowns agree.
         let now_ms = crate::clock::now_ms();
         let replay_selecting = self.replay.is_selecting_start();
+        // Read once: every chart's news marker leaves out the same publishers.
+        let news_filters = self
+            .store
+            .lock()
+            .map(|store| store.news_filters())
+            .unwrap_or_default();
         // The logs pane's drag over bars: only its own chart takes it, and a replay's start wins
         // if both were somehow asked for.
         if replay_selecting {
@@ -156,7 +152,14 @@ impl ChartWorkspace {
 
         let mut drawing_commands: Vec<(u64, Vec<DrawingCommand>)> = Vec::new();
         let mut drawing_select: Option<(u64, Vec<u64>)> = None;
+        let plus_held = self.open_plus_level();
         let mut drawing_put_down = false;
+        // The Ruler's measurement is the tab's, not one chart's: with Keep drawing off, the next
+        // press on any plot puts the tool down.
+        let ruler_on_tab = self
+            .charts
+            .iter()
+            .any(|chart| chart.drawings.iter().any(Drawing::is_ruler));
         let mut pressed_chart: Option<u64> = None;
         let picture_work = self.content.work_snapshot(self.focused);
         let mut picture_used = false;
@@ -180,6 +183,8 @@ impl ChartWorkspace {
         // The chart a script's point is being picked on answers with a crosshair.
         let asking_chart = self.script_setups.asking_chart();
         let drawing_defaults = self.drawing_templates().defaults().clone();
+        let drawing_templates = self.drawing_templates().book().clone();
+        let mut drawing_to_template: Option<Drawing> = None;
         let drawing_preview: Option<(u64, Drawing)> = self.tools.previewed_draft();
         let mut drawing_escape = false;
         // A click on an empty part of a plot lets go of the selected indicator.
@@ -274,7 +279,7 @@ impl ChartWorkspace {
                 let outline = if replaying {
                     Some(ui::theme::REPLAY)
                 } else {
-                    is_focused.then_some(ui::theme::ACCENT)
+                    is_focused.then_some(ui::theme::accent())
                 };
 
                 let selected_here = self.selected_on(chart_id);
@@ -337,6 +342,7 @@ impl ChartWorkspace {
                         });
                     }
                     let timeframe = chart.timeframe_in(shared_timeframe);
+                    let daily = (!timeframe.is_intraday()).then(|| chart.grid());
                     let replay_ms = self.replay.cut_for(chart, shared_timeframe);
                     chart.chart.set_series_cutoff(replay_ms);
                     chart.chart.set_replay_end(self.replay.end_ms());
@@ -402,6 +408,13 @@ impl ChartWorkspace {
                         &mut chart.chart,
                         &instrument,
                     );
+                    news::feed_latest(
+                        self.news.as_ref(),
+                        ui.ctx(),
+                        &mut chart.chart,
+                        &instrument,
+                        &news_filters,
+                    );
                     let memberships: Vec<crate::ui::WatchlistMembership> = watchlist_memberships
                         .iter()
                         .map(|(id, name, instruments)| crate::ui::WatchlistMembership {
@@ -445,13 +458,16 @@ impl ChartWorkspace {
                             .with_selection(selected)
                             .with_view(timeframe, hide_all_drawings)
                             .with_behavior(magnet, keep_drawing)
+                            .with_ruler_on_tab(ruler_on_tab)
                             .with_style_clipboard(style_clipboard)
                             .with_keys_blocked(dialog_open)
                             .with_price_step(chart.candles.last().and_then(|last| {
                                 chart.source.price_step(&chart.symbol, last.close)
                             }))
+                            .with_daily(daily)
                             .with_cursor(cursor)
                             .with_defaults(&drawing_defaults)
+                            .with_templates(&drawing_templates)
                             .with_preview(
                                 drawing_preview
                                     .as_ref()
@@ -459,6 +475,12 @@ impl ChartWorkspace {
                                     .map(|(_, draft)| draft),
                             );
                         chart.chart.set_zoom_armed(zoom_armed);
+                        chart.chart.set_plus_held(
+                            plus_held
+                                .clone()
+                                .filter(|(chart, _)| *chart == chart_id)
+                                .map(|(_, spot)| spot),
+                        );
                         let cursor = if asking_chart == Some(chart_id) {
                             CursorMode::Cross
                         } else {
@@ -555,6 +577,9 @@ impl ChartWorkspace {
                         if let Some(price) = frame.alert_price {
                             drawing_alert = Some((chart_id, price));
                         }
+                        if frame.save_template.is_some() {
+                            drawing_to_template = frame.save_template.take();
+                        }
                         if frame.style_copied.is_some() {
                             drawing_style_copied = frame.style_copied;
                         }
@@ -581,11 +606,13 @@ impl ChartWorkspace {
                                 && asking_chart != Some(chart_id)
                                 && !self.over_charts.press_spent;
                         }
-                        if pointer.on_overlay_card && crosshair_update.is_none() {
-                            crosshair_update = freeze(crosshair, chart_id);
-                        }
+                        crosshair_update = crosshair_update
+                            .or_else(|| pointer.held_crosshair(crosshair, chart_id));
                         if let Some(overlay_action) = pointer.overlay_action.take() {
                             commands.push(ChartCommand::Indicator(chart_id, overlay_action));
+                        }
+                        if let Some(recovery) = pointer.error_action.take() {
+                            commands.push(ChartCommand::Recover(chart_id, recovery));
                         }
                         if let Some(anchor) = pointer.hover_anchor {
                             hover_update = Some((chart_id, anchor));
@@ -593,14 +620,8 @@ impl ChartWorkspace {
                         if let Some(request) = pointer.context.clone() {
                             context_request = Some((chart_id, request));
                         }
-                        if let Some(x_fraction) = pointer.hover_x_fraction {
-                            crosshair_update = Some(CrosshairInfo {
-                                frozen: false,
-                                owner_id: chart_id,
-                                x_fraction,
-                                time: pointer.hover_time,
-                                level: pointer.hover_level,
-                            });
+                        if let Some(crosshair) = pointer.crosshair(chart_id) {
+                            crosshair_update = Some(crosshair);
                         }
                         action
                     })
@@ -713,6 +734,9 @@ impl ChartWorkspace {
                 ChartCommand::Indicator(chart_id, action) => {
                     self.apply_indicator_action(chart_id, &action);
                 }
+                ChartCommand::Recover(chart_id, action) => {
+                    self.recover_chart(chart_id, action, &ctx);
+                }
                 ChartCommand::Move {
                     chart_id,
                     to_column,
@@ -724,7 +748,11 @@ impl ChartWorkspace {
             }
         }
 
+        let previous_crosshair = self.crosshair;
         self.crosshair = crosshair_update;
+        if self.crosshair != previous_crosshair {
+            ctx.request_repaint();
+        }
         if let Some((chart_id, anchor)) = hover_update {
             self.note_hover(chart_id, Some(anchor));
         }
@@ -752,6 +780,9 @@ impl ChartWorkspace {
             self.start_replay_on(Some(chart_id), picked_ms, &symbol, timeline);
         }
 
+        if let Some(drawing) = drawing_to_template {
+            self.ask_to_save_template(&drawing);
+        }
         for (chart_id, drawing) in drawing_commands {
             self.apply_drawing_commands(chart_id, drawing);
         }
@@ -794,10 +825,15 @@ impl ChartWorkspace {
         if drawing_put_down {
             self.put_down_tool();
         }
-        // One measurement at a time: the next press on another chart takes it off.
+        // One measurement at a time: the next press on another chart takes it off. The Ruler's goes
+        // with it while Keep drawing is on; off, it stays until the press that puts the tool down
+        // (`ends_measurement` in the drawing layer).
         if let Some(pressed) = pressed_chart {
-            for chart in &mut self.charts {
-                if chart.id != pressed {
+            let keep_drawing = self.tools.keeps_drawing();
+            for chart in self.charts.iter_mut().filter(|chart| chart.id != pressed) {
+                if keep_drawing {
+                    chart.drop_rulers();
+                } else {
                     chart.chart.end_measure();
                 }
             }
@@ -852,7 +888,7 @@ impl ChartWorkspace {
         if let Some((chart_id, drawing_id)) = drawing_properties_request {
             self.open_drawing_properties(chart_id, drawing_id);
         }
-        let esc_pressed = ui::kit::focus::escape_below_popups(ui.ctx());
+        let esc_pressed = ui::kit::focus::escape_uncovered(ui.ctx());
         if esc_pressed
             && !drawing_escape
             && !self.replay.is_choosing_date()
@@ -867,12 +903,14 @@ impl ChartWorkspace {
 
     /// Whether a menu or popover is up, which the next press outside it only shuts.
     fn menu_over_charts(&self, ctx: &egui::Context) -> bool {
-        egui::Popup::is_any_open(ctx) || ui::kit::popover::is_open(ctx) || self.context_menu_open()
+        ui::kit::focus::any_menu_open(ctx)
+            || ui::kit::popover::is_open(ctx)
+            || self.context_menu_open()
     }
 
-    /// Whether something lies over the charts that a press of Esc is for: any sheet or dialog,
-    /// menu or popover, a text field, or the drawing properties window.
-    fn covered_for_escape(&self, ctx: &egui::Context) -> bool {
+    /// Whether something lies over the charts that a plain key press is for, Esc or typing: any
+    /// sheet or dialog, menu or popover, a text field, or the drawing properties window.
+    pub(in crate::workspace) fn covered_for_keys(&self, ctx: &egui::Context) -> bool {
         self.menu_over_charts(ctx)
             || ctx.memory(|memory| memory.top_modal_layer().is_some())
             || self.tools.properties_open()
@@ -882,7 +920,7 @@ impl ChartWorkspace {
     /// Ends a frame: records what lies over the charts now that everything is drawn.
     pub(in crate::workspace) fn note_over_charts(&mut self, ctx: &egui::Context) {
         self.over_charts.menu = self.menu_over_charts(ctx);
-        self.over_charts.anything = self.covered_for_escape(ctx);
+        self.over_charts.anything = self.covered_for_keys(ctx);
     }
 
     /// Starts a frame: a press made while a menu was up is spent on shutting it.
@@ -917,7 +955,7 @@ impl ChartWorkspace {
             // A setup is given up for good, so an Esc meant for something on top of the chart
             // must not reach it.
             // egui shuts a menu as it draws it, so what was up a frame ago counts too.
-            let covered = self.over_charts.anything || self.covered_for_escape(ctx);
+            let covered = self.over_charts.anything || self.covered_for_keys(ctx);
             if (covered || !self.cancel_setup())
                 && (covered || self.selected_indicator.take().is_none())
             {
@@ -971,7 +1009,7 @@ mod favorite_tests {
 #[cfg(test)]
 mod freeze_tests {
     use super::*;
-    use crate::ui::HoverLevel;
+    use crate::ui::{ChartPointer, HoverLevel};
 
     fn crosshair(owner_id: u64) -> CrosshairInfo {
         CrosshairInfo {
@@ -990,6 +1028,17 @@ mod freeze_tests {
 
     #[test]
     fn a_frozen_crosshair_stays_where_it_was_and_only_for_its_own_chart() {
+        let on_card = ChartPointer {
+            on_control: true,
+            ..Default::default()
+        };
+        let freeze = |previous, chart_id| on_card.held_crosshair(previous, chart_id);
+        assert!(
+            ChartPointer::default()
+                .held_crosshair(Some(crosshair(3)), 3)
+                .is_none(),
+            "a pointer that is not on the card holds nothing"
+        );
         let frozen = freeze(Some(crosshair(3)), 3).expect("kept");
         assert!(frozen.frozen);
         assert_eq!(

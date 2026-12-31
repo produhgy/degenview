@@ -59,10 +59,14 @@ zip = { version = "9.2.2", default-features = false, features = ["deflate-flate2
 # Linux self-update unpacks the release tarball in-process (`update::archive::extract_tar_gz_binary`).
 # No xattr support: nothing but the one binary is ever written.
 tar = { version = "0.4.46", default-features = false }
+# Checksums of downloads: the app's, and the market crate's of an exchange's history files.
+sha2 = "0.10.9"
+# The zlib behind `zip`, which leaves the choice to whoever builds with it.
+flate2 = "1"
 
 [package]
 name = "degenview"
-version = "0.6.0-rc.57"
+version = "0.6.0-rc.64"
 edition.workspace = true
 rust-version.workspace = true
 description = "A native macOS market dashboard, rewritten in Rust"
@@ -96,7 +100,7 @@ dev-mock-broker = ["degenview-brokers/testing"]
 # The library is still called `eframe`, so `use eframe::...` is unchanged.
 # Its default features are listed, all but `system_fonts` (on-demand system font fallback, new in 0.37):
 # the app picks its own fonts and wraps that lookup itself (`ui::theme`).
-eframe = { package = "degenview-eframe", version = "=0.37.4", default-features = false, features = [
+eframe = { package = "degenview-eframe", version = "=0.37.5", default-features = false, features = [
     "accesskit",
     "clipboard",
     "default_fonts",
@@ -125,19 +129,19 @@ egui_extras = { version = "0.37.0", features = ["file", "image", "svg", "gif", "
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 # Oversize sync payloads (a long paper-trading history) are deflated to fit one CloudKit record.
 # Already in the tree through the image crates.
-flate2 = "1"
+flate2.workspace = true
 # TradingView import: the app's HTTP cache holds brotli and zstd bodies beside gzip.
 brotli-decompressor = "~6.3.1"
 ruzstd = "0.9.1"
 serde.workspace = true
 serde_json.workspace = true
-sha2 = "0.10.9"
+sha2.workspace = true
 thiserror.workspace = true
 # Interface languages (`i18n`, docs/localization.md): gettext `.po` catalogs (a parser that follows gettext's grammar), the languages the
 # system is set to, CLDR locale fallback, and dates and lists written the way a language writes them. ICU4X
 # formatters use their compiled-in data (every language, about 1.5 MB in a release build); no
 # build script and no data files to ship.
-ferrocat-po = { version = "3.6.0", default-features = false }
+ferrocat-po = { version = "4.0.1", default-features = false }
 sys-locale = "0.3.2"
 icu_locale = "2.4.0"
 icu_locale_core = "2.4.0"
@@ -148,6 +152,8 @@ icu_list = "2.4.0"
 # The trait ICU4X's pattern formatter writes through (a calendar's narrow weekday names).
 writeable = "0.6"
 jiff.workspace = true
+# The crypto publishers' RSS feeds (`service::news::rss`); already in the tree through `resvg`.
+roxmltree = "0.21.3"
 # Script names that differ only in how an accent is spelt are one file on APFS (`script_name::key`).
 icu_normalizer = { version = "2.4.0", default-features = false, features = ["compiled_data"] }
 hmac = "0.12.1"
@@ -195,7 +201,7 @@ futures-util = { version = "0.3.34", default-features = false }
 unicode-segmentation = "1.13.3"
 # Broker types are named across the app, so the crate builds for the browser too (its system root
 # store is empty there: crates/patches/rustls-native-certs). Live trading itself needs sockets.
-degenview-brokers = { version = "=0.11.0", features = ["coinbase", "binance", "kraken", "okx", "alpaca", "bitvavo", "robinhood", "bitpanda"] }
+degenview-brokers = { version = "=0.15.1", features = ["coinbase", "binance", "kraken", "okx", "alpaca", "bitvavo", "robinhood", "bitpanda", "bybit", "bingx", "bitget"] }
 rustls-native-certs = "0.8"
 
 # The browser build (`wasm32-unknown-unknown`). `[dependencies]` above holds what builds for every
@@ -212,6 +218,11 @@ egui_system_font_provider = "0.37.0"
 # eframe's own defaults turn on and the list above cannot name. Not used from code.
 winit = "0.30.13"
 tungstenite = { version = "0.30", features = ["rustls-tls-native-roots"] }
+# Interactive Brokers' Trader Workstation / IB Gateway socket (`service::wiring::gateway`): the
+# blocking client only, no async runtime. Pinned exactly like the other broker client.
+ibapi = { version = "=6.2.0", default-features = false, features = ["sync"] }
+# The date type `ibapi` takes and returns (already in the tree through it).
+time = { version = "0.3", default-features = false }
 tokio = { version = "1.53.2", features = ["rt", "net", "sync", "macros", "time", "io-util"] }
 axum = "0.8.9"
 # Broker integrations (live trading): the trading model, the adapters and the runtime that keeps an
@@ -277,7 +288,13 @@ tar.workspace = true
 # The system's own open and save panels (`service::system::file_dialog`).
 rfd = { version = "0.18", default-features = false }
 zip.workspace = true
-windows-sys = { version = "0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
+# Reads a MetaTrader 5 terminal over its local pipe (`service::metatrader`). Pinned, and read
+# before pinning: it can also sign in and trade, which `layout_tests.rs` forbids here.
+metatrader5 = "=0.1.0"
+windows-sys = { version = "0.61.2", default-features = false, features = ["Win32_Foundation", "Win32_Media_Audio", "Win32_Security_Credentials", "Win32_Security_Cryptography", "Win32_System_Registry", "Win32_System_Threading", "Win32_System_Time", "Win32_UI_WindowsAndMessaging"] }
+# Alerts as Windows notifications (`service::alert::macos_notifications`). Already in the tree
+# (accesskit, fontique).
+windows = { version = "0.62.2", default-features = false, features = ["Data_Xml_Dom", "UI_Notifications"] }
 
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
@@ -311,6 +328,7 @@ objc2-foundation = { version = "0.3.2", features = [
     "NSError",
     "NSNotification",
     "NSObject",
+    "NSProcessInfo",
     "NSRunLoop",
     "NSString",
 ] }
@@ -356,6 +374,9 @@ zip.workspace = true
 # The fake ports and venues the app's own tests build the market from (`degenview-market`'s
 # `test-support` feature); no release build has them.
 degenview-market = { workspace = true, features = ["test-support"] }
+# The fake Trader Workstation of `service::wiring::gateway` (`fake_tws.rs`, also `examples/fake_tws.rs`)
+# writes the protobuf messages `ibapi` speaks; the crate is already in the tree through `ibapi`.
+prost = { version = "0.14", default-features = false, features = ["derive"] }
 # `i18n` tests: read the `tr!` calls out of the source (both already in the tree) and check the
 # gettext plural formulas of the catalogs against CLDR (`icu_plurals`). The layout tests read the
 # source as Rust with the same two (`visit`).
@@ -363,7 +384,7 @@ syn = { version = "3", features = ["full", "visit"] }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 icu_plurals = "2.4.0"
 # The crate's loopback mock exchange, for tests of the live-trading host.
-degenview-brokers = { version = "=0.11.0", features = ["testing"] }
+degenview-brokers = { version = "=0.15.1", features = ["testing"] }
 degenview-fundamentals = { version = "=0.1.2", default-features = false, features = ["testing"] }
 parquet = { version = "60.2.0", default-features = false }
 
@@ -374,7 +395,7 @@ rustls-native-certs = { path = "crates/patches/rustls-native-certs" }
 # parking_lot_core 0.9.12 whose wasm parker spins on the page's main thread (egui's locks are
 # parking_lot; a page's main thread may not block). Native targets compile the published code.
 parking_lot_core = { path = "crates/patches/parking_lot_core" }
-# degenview-eframe 0.37.4 whose web clock (now_sec) works on worker threads, which request repaints.
+# degenview-eframe 0.37.5 whose web clock (now_sec) works on worker threads, which request repaints.
 degenview-eframe = { path = "crates/patches/degenview-eframe" }
 
 # The browser build's debug profile (scripts/build-web.sh). egui's locks check for deadlocks with a

@@ -1,5 +1,5 @@
 //! The vertical tool strip down the left edge of a chart window (Swift `ToolSidebar`): the
-//! drawing tools at the top; Paper Trading and the alerts bell at the bottom.
+//! drawing tools at the top; the trading panel and the alerts bell at the bottom.
 
 use super::cursor_menu::{self, CursorMenuAction};
 use crate::i18n::{tr, tr_n};
@@ -618,14 +618,14 @@ pub fn show(ui: &mut Ui, input: &ToolSidebarInput) -> Vec<ToolSidebarAction> {
         &Tile {
             icon: Icon::ArrowLeftRight,
             label: if input.paper_open {
-                tr!("Hide Paper Trading panel")
+                tr!("Hide trading panel")
             } else {
-                tr!("Show Paper Trading panel")
+                tr!("Show trading panel")
             },
             tooltip: if input.paper_open {
-                tr!("Hide Paper Trading")
+                tr!("Hide trading panel")
             } else {
-                tr!("Paper Trading")
+                tr!("Trading panel")
             },
             active: if input.paper_open {
                 Active::Tinted
@@ -1235,14 +1235,7 @@ fn tooltip(ui: &Ui, id: Id, response: &egui::Response, tile: Rect, strip_right: 
         }
         .as_shape(rect, 8.0),
     );
-    painter.rect_filled(
-        rect,
-        8.0,
-        theme::pick(
-            Color32::from_rgb(33, 40, 44),
-            Color32::from_rgb(250, 250, 251),
-        ),
-    );
+    painter.rect_filled(rect, 8.0, theme::popover());
     painter.rect_stroke(
         rect,
         8.0,

@@ -18,6 +18,7 @@ pub mod names {
     pub const OANDA_TOKEN: &str = "OANDA_TOKEN";
     pub const CMC_KEY: &str = "CMC_KEY";
     pub const TIINGO_TOKEN: &str = "TIINGO_TOKEN";
+    pub const TWELVEDATA_KEY: &str = "TWELVEDATA_KEY";
     pub const BITPANDA_KEY: &str = "BITPANDA_KEY";
 }
 
@@ -113,6 +114,10 @@ impl Credentials for RelayCredentials {
 
     fn tiingo(&self) -> Option<String> {
         self.placeholder_if_held(names::TIINGO_TOKEN)
+    }
+
+    fn twelvedata(&self) -> Option<String> {
+        self.placeholder_if_held(names::TWELVEDATA_KEY)
     }
 
     fn bitpanda(&self) -> Option<String> {

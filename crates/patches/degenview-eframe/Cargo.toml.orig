@@ -7,7 +7,7 @@
 edition = "2024"
 rust-version = "1.95"
 name = "degenview-eframe"
-version = "0.37.4"
+version = "0.37.5"
 authors = ["Emil Ernerfeldt <emil.ernerfeldt@gmail.com>"]
 build = false
 include = [

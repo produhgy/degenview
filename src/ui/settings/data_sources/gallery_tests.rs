@@ -1,8 +1,6 @@
 use super::sheet::Step;
 use super::*;
-use crate::model::custom::{
-    AuthKind, Draft, DxFeedLength, DxFeedMarket, EngineKind, Form, PageKind, Secret,
-};
+use crate::model::custom::{AuthKind, Draft, EngineKind, Form, PageKind};
 use crate::ui::render_tests::{Screen, gallery_dir};
 use crate::ui::settings::window::{SettingsSection, WINDOW_SIZE, page_shell};
 use crate::ui::theme::AppTheme;
@@ -160,6 +158,8 @@ fn stream_sheet() -> Sheet {
     fields.send = "{\"op\":\"auth\",\"key\":\"{secret}\"}\n{\"op\":\"subscribe\"}".to_owned();
     fields.history = "https://api.example.com/v1/history?from={since_ms}".to_owned();
     fields.heartbeat = r#"{"type":"KEEPALIVE"}"#.to_owned();
+    fields.after = "/state=AUTHORIZED".to_owned();
+    fields.then = r#"{"channel":1,"type":"CHANNEL_REQUEST","service":"FEED"}"#.to_owned();
     sheet.advanced = true;
     sheet
 }
@@ -194,22 +194,33 @@ fn web_row() -> SourceRow {
     row
 }
 
+/// One frame of the page, as the Settings window draws it.
+fn frame(
+    screen: &mut Screen,
+    events: Vec<egui::Event>,
+    state: &mut State,
+    input: &Input,
+    actions: &mut Vec<Action>,
+) -> egui::FullOutput {
+    screen.run(events, |ui| {
+        ui.painter()
+            .rect_filled(ui.max_rect(), 0.0, crate::ui::theme::background());
+        let mut page = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()));
+        page_shell(
+            &mut page,
+            SettingsSection::DataSources,
+            "Chart your own data. Each series is a symbol like CUSTOM:NAME.",
+            |ui| body(ui, state, input, actions),
+        );
+    })
+}
+
 /// Draws the page until it settles and returns what it asked for and the last frame.
 fn draw(screen: &mut Screen, state: &mut State, input: &Input) -> (Vec<Action>, egui::FullOutput) {
     let mut actions = Vec::new();
     let mut last = None;
     for _ in 0..4 {
-        last = Some(screen.run(Vec::new(), |ui| {
-            ui.painter()
-                .rect_filled(ui.max_rect(), 0.0, crate::ui::theme::background());
-            let mut page = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()));
-            page_shell(
-                &mut page,
-                SettingsSection::DataSources,
-                "Chart your own data. Each series is a symbol like CUSTOM:NAME.",
-                |ui| body(ui, state, input, &mut actions),
-            );
-        }));
+        last = Some(frame(screen, Vec::new(), state, input, &mut actions));
     }
     (actions, last.expect("a frame"))
 }
@@ -237,17 +248,7 @@ fn scroll_sheet(
         } else {
             Vec::new()
         };
-        last = Some(screen.run(events, |ui| {
-            ui.painter()
-                .rect_filled(ui.max_rect(), 0.0, crate::ui::theme::background());
-            let mut page = ui.new_child(egui::UiBuilder::new().max_rect(ui.max_rect()));
-            page_shell(
-                &mut page,
-                SettingsSection::DataSources,
-                "Chart your own data. Each series is a symbol like CUSTOM:NAME.",
-                |ui| body(ui, state, input, &mut Vec::new()),
-            );
-        }));
+        last = Some(frame(screen, events, state, input, &mut Vec::new()));
     }
     last.expect("a frame")
 }
@@ -313,6 +314,140 @@ fn detail_input() -> Input {
     }
 }
 
+/// The refusals of the last step used to end its scrolling form.
+#[test]
+fn why_a_source_was_not_added_is_seen_above_the_buttons_until_it_is_changed() {
+    for height in [520.0, 700.0, 1100.0] {
+        let mut open = sheet(Step::Series);
+        let draft = Box::new(open.draft.clone().expect("a draft"));
+        open.fail_add(draft, "Refused.".to_owned());
+        let mut state = State {
+            sheet: Some(open),
+            ..State::default()
+        };
+        let mut screen = Screen::new(egui::vec2(616.0, height));
+        let output = draw(&mut screen, &mut state, &Input::default()).1;
+        let said = Screen::rect_of(&output, "Refused.").expect("the refusal is drawn");
+        let buttons = Screen::rect_of(&output, "Cancel").expect("the buttons");
+        assert!(said.bottom() < buttons.top(), "{height}: {said:?}");
+        assert!(buttons.bottom() <= height, "{height}: {buttons:?}");
+
+        let open = state.sheet.as_mut().expect("the sheet");
+        let draft = open.draft.as_mut().expect("a draft");
+        draft.series[0].name.push('2');
+        let output = draw(&mut screen, &mut state, &Input::default()).1;
+        assert_eq!(Screen::rect_of(&output, "Refused."), None, "{height}");
+    }
+}
+
+#[test]
+fn a_push_source_refusal_goes_once_the_sheet_asks_something_else() {
+    let mut open = PushSheet::default();
+    open.fail("Refused.".to_owned());
+    assert_eq!(open.problem(), Some("Refused."));
+    open.port = "9000".to_owned();
+    assert_eq!(open.problem(), None);
+}
+
+/// "Read all" asks what a card's "Read now" would, but leaves a stream that is up connected.
+#[test]
+fn read_all_asks_each_source_there_is_something_to_read_from() {
+    let stream = |name: &str, state| {
+        let mut row = row(name, state, None, 0);
+        row.source.connector = Connector::Stream {
+            stream: Default::default(),
+            format: Format::Ndjson,
+        };
+        row
+    };
+    let off = row("off.csv", ConnectionState::Disabled, None, 0);
+    let up = stream("up", ConnectionState::Connected);
+    let filling = stream("filling", ConnectionState::Backfilling);
+    let connecting = stream("connecting", ConnectionState::Connecting);
+    let idle = vec![off, push_row(), up, filling, connecting];
+    let mut rows = idle.clone();
+    rows.extend([
+        row("watched.csv", ConnectionState::Connected, None, 0),
+        row("failed.csv", ConnectionState::Error, None, 0),
+        web_row(),
+        stream("waiting", ConnectionState::Reconnecting),
+        stream("refused", ConnectionState::AuthenticationFailed),
+    ]);
+    let pressed = |rows| {
+        let mut state = State::default();
+        let input = Input {
+            rows,
+            detail: None,
+            now_ms: 1_200_000,
+        };
+        let mut screen = Screen::new(egui::vec2(616.0, 600.0));
+        let output = draw(&mut screen, &mut state, &input).1;
+        let at = Screen::position_of(&output, "Read all").expect("the button");
+        let mut actions = Vec::new();
+        for pressed in [true, false] {
+            let events = vec![
+                egui::Event::PointerMoved(at),
+                egui::Event::PointerButton {
+                    pos: at,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ];
+            frame(&mut screen, events, &mut state, &input, &mut actions);
+        }
+        actions
+    };
+
+    let asked = [
+        "watched.csv",
+        "failed.csv",
+        "api.example.com",
+        "waiting",
+        "refused",
+    ];
+    assert_eq!(
+        pressed(rows),
+        asked.map(|id| Action::ReadNow(id.to_owned()))
+    );
+    assert_eq!(pressed(idle), []);
+}
+
+/// A message answers something asked anywhere on the page, so a new one is scrolled to once.
+#[test]
+fn a_new_message_is_scrolled_into_view() {
+    let input = Input {
+        rows: (0..12)
+            .map(|n| row(&format!("s{n}.csv"), ConnectionState::Connected, None, 0))
+            .collect(),
+        detail: None,
+        now_ms: 1_200_000,
+    };
+    let mut state = State::default();
+    let size = egui::vec2(616.0, 600.0);
+    let mut screen = Screen::new(size);
+    draw(&mut screen, &mut state, &input);
+    let shown = |output: &egui::FullOutput| {
+        Screen::rect_of(output, "Refused.")
+            .is_some_and(|said| said.min.y >= 0.0 && said.max.y <= size.y)
+    };
+
+    scroll_sheet(&mut screen, &mut state, &input, size);
+    draw(&mut screen, &mut state, &input);
+    state.say(StatusMessage::ok("Refused."));
+    // Twice: the page glides there.
+    draw(&mut screen, &mut state, &input);
+    let output = draw(&mut screen, &mut state, &input).1;
+    assert!(shown(&output), "{:?}", Screen::rect_of(&output, "Refused."));
+    // Only once: the page can be scrolled away from it again.
+    let output = scroll_sheet(&mut screen, &mut state, &input, size);
+    assert!(
+        !shown(&output),
+        "{:?}",
+        Screen::rect_of(&output, "Refused.")
+    );
+}
+
 fn views() -> Vec<(&'static str, State, Input)> {
     let input = |rows| Input {
         rows,
@@ -359,41 +494,6 @@ fn views() -> Vec<(&'static str, State, Input)> {
             input(Vec::new()),
         ),
         ("database", state(Some(database_sheet())), input(Vec::new())),
-        (
-            "dxfeed",
-            State {
-                dxfeed: Some(DxFeedSheet {
-                    form: DxFeedForm {
-                        symbols: "SPY, AAPL".to_owned(),
-                        ..DxFeedForm::default()
-                    },
-                    problem: None,
-                }),
-                ..State::default()
-            },
-            input(Vec::new()),
-        ),
-        (
-            "dxfeed-account",
-            State {
-                dxfeed: Some(DxFeedSheet {
-                    form: DxFeedForm {
-                        account: true,
-                        address: "wss://feed.example.com/dxlink-ws".to_owned(),
-                        token: Secret("not-a-real-token".to_owned()),
-                        symbols: "/ES:XCME".to_owned(),
-                        length: DxFeedLength::Hour,
-                        market: DxFeedMarket::Futures,
-                        days: "30".to_owned(),
-                    },
-                    problem: Some(
-                        "Type the days of history as a whole number from 1 to 3650.".to_owned(),
-                    ),
-                }),
-                ..State::default()
-            },
-            input(Vec::new()),
-        ),
         ("push-list", state(None), input(vec![push_row()])),
         (
             "push-form",
@@ -488,79 +588,6 @@ fn the_metatrader_sheet_fits_in_a_longer_language() {
 }
 
 #[test]
-fn the_dxfeed_sheet_fits_in_a_longer_language() {
-    crate::i18n::with_locale(crate::i18n::Locale::PSEUDO, || {
-        for (name, mut state, input) in views()
-            .into_iter()
-            .filter(|(name, ..)| name.starts_with("dxfeed"))
-        {
-            let mut screen = Screen::new(egui::vec2(616.0, 1100.0));
-            let (_, output) = draw(&mut screen, &mut state, &input);
-            assert_eq!(
-                Screen::truncated_text(&output),
-                Vec::<String>::new(),
-                "{name}"
-            );
-        }
-    });
-}
-
-#[test]
-fn the_dxfeed_sheet_scrolls_in_a_short_window_and_keeps_its_title_and_buttons_in_view() {
-    for name in ["dxfeed", "dxfeed-account"] {
-        for height in [520.0, 700.0, 1100.0] {
-            let (_, mut state, input) = views()
-                .into_iter()
-                .find(|(view, ..)| *view == name)
-                .expect("a view");
-            let mut screen = Screen::new(egui::vec2(616.0, height));
-            let (_, output) = draw(&mut screen, &mut state, &input);
-            for word in ["Add dxFeed", "Cancel"] {
-                let rect = Screen::rect_of(&output, word)
-                    .unwrap_or_else(|| panic!("{name} at {height}: {word} is drawn"));
-                assert!(
-                    rect.top() >= 0.0 && rect.bottom() <= height,
-                    "{name} at {height}: {word} at {rect:?} is on screen"
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn typing_a_symbol_and_pressing_add_asks_for_that_dxfeed_source() {
-    use crate::ui::render_tests::Clicker;
-    let mut state = State {
-        dxfeed: Some(DxFeedSheet::default()),
-        ..State::default()
-    };
-    let input = Input::default();
-    let mut actions = Vec::new();
-    let mut clicker = Clicker::new(egui::vec2(616.0, 900.0));
-    let mut body = |ui: &mut egui::Ui| body(ui, &mut state, &input, &mut actions);
-    clicker.frame(Vec::new(), &mut body);
-    clicker.frame(Vec::new(), &mut body);
-    // Nothing to add until a symbol is typed.
-    clicker.click("Add", &mut body);
-    // The field, by its prompt.
-    let field = clicker.rects_of("SPY, AAPL, /ES:XCME")[0].center();
-    clicker.click_at(field, &mut body);
-    clicker.frame(vec![egui::Event::Text("spy".to_owned())], &mut body);
-    clicker.frame(Vec::new(), &mut body);
-    clicker.click("1h", &mut body);
-    clicker.click("Add", &mut body);
-    drop(body);
-    assert_eq!(
-        actions,
-        [Action::SaveDxFeed(Box::new(DxFeedForm {
-            symbols: "spy".to_owned(),
-            length: DxFeedLength::Hour,
-            ..DxFeedForm::default()
-        }))]
-    );
-}
-
-#[test]
 fn the_empty_page_offers_every_kind_of_source_at_once() {
     let (_, mut state, input) = views()
         .into_iter()
@@ -575,7 +602,6 @@ fn the_empty_page_offers_every_kind_of_source_at_once() {
         "Database",
         "Push source",
         "MetaTrader 5",
-        "dxFeed",
     ] {
         assert!(words.iter().any(|word| word == title), "{title}: {words:?}");
     }
@@ -596,7 +622,6 @@ fn pressing_a_card_starts_that_kind_of_source() {
         ("Database", None),
         ("Push source", Some(Action::AddPush)),
         ("MetaTrader 5", Some(Action::AddMetaTrader)),
-        ("dxFeed", None),
     ] {
         let mut state = State::default();
         let input = Input::default();
@@ -611,10 +636,7 @@ fn pressing_a_card_starts_that_kind_of_source() {
             Some(action) => assert_eq!(actions, [action], "{title}"),
             None => {
                 assert_eq!(actions, [], "{title}");
-                assert!(
-                    state.sheet.is_some() || state.dxfeed.is_some(),
-                    "{title} opens its sheet"
-                );
+                assert!(state.sheet.is_some(), "{title} opens its sheet");
             }
         }
     }

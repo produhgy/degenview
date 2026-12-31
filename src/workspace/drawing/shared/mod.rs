@@ -63,6 +63,9 @@ impl ChartWorkspace {
             chart
                 .drawings
                 .share_as(layout.unwrap_or(UNSAVED), new_reach);
+            let (_, scripts) = chart.studies();
+            let panes: Vec<u64> = scripts.iter().map(|instance| instance.id).collect();
+            chart.drawings.follow_panes(&chart.drawing_market(), &panes);
             let key = Some((generation, chart.drawing_market(), layout));
             if chart.drawings.fed == key {
                 continue;

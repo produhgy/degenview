@@ -55,8 +55,8 @@ pub async fn start(
             canvas,
             options,
             Box::new(move |creation| {
-                let window = creation.egui_ctx.clone();
-                crate::service::custom::changes::set_waker(move || window.request_repaint());
+                let arrived = crate::service::notify::Notify::from(&creation.egui_ctx);
+                crate::service::custom::changes::set_waker(move || arrived.notify());
                 Ok(Box::new(DegenViewApp::new(creation, store, sync)))
             }),
         )

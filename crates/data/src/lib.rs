@@ -22,6 +22,7 @@ pub mod decode;
 pub mod detect;
 pub mod ingest;
 pub mod mapping;
+pub mod metatrader;
 pub mod push;
 pub mod rest;
 pub mod source;

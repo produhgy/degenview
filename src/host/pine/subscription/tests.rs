@@ -73,6 +73,7 @@ fn setup(rows: &[PineAlertSubscription]) -> (Store, PineSubscriptionHost) {
 
 fn market() -> MarketSnapshot {
     MarketSnapshot {
+        feed: 0,
         bars: Arc::new(
             (0..5)
                 .map(|index| Kline {
@@ -183,7 +184,7 @@ fn delivery_edits_keep_execution_state_and_pause_discards_it() {
     host.reload(&store);
     tick(&mut data);
     assert!(update(&mut host, &data, NOW + 2).is_empty());
-    assert!(host.running.is_empty());
+    assert_eq!(host.running_scripts(), 0);
     assert_eq!(host.data_status(1), None);
 
     store.replace_pine_subscriptions(&[edited]).unwrap();
@@ -204,13 +205,33 @@ fn expiration_stops_dispatch_and_owner_handoff_warms_up_again() {
     let fired = update(&mut host, &data, NOW + 1);
     assert_eq!(fired.iter().map(|(row, _)| row.id).collect::<Vec<_>>(), [2]);
     assert_eq!(host.data_status(1), None);
+    assert_eq!(host.running_scripts(), 1);
     host.suspend();
-    assert!(host.running.is_empty());
+    assert_eq!(host.running_scripts(), 0);
     assert_eq!(host.data_status(2), None);
     tick(&mut data);
     assert!(update(&mut host, &data, NOW + 2).is_empty());
     tick(&mut data);
     assert_eq!(update(&mut host, &data, NOW + 3).len(), 1);
+}
+
+/// The alert worker holds a system activity for as long as `running_scripts` says a script runs,
+/// and syncs it after every pass: a pass that panicked suspends the runner, which must end the
+/// hold too, or a process with no script left stays out of the system's reach for good.
+#[test]
+fn the_activity_follows_the_running_scripts_through_a_suspend() {
+    use crate::host::alert::activity::AlertActivity;
+    let (_, mut host) = setup(&[row(1, CALL)]);
+    let data = market();
+    let mut activity = AlertActivity::default();
+    activity.sync(host.running_scripts());
+    assert!(!activity.is_held());
+    update(&mut host, &data, NOW);
+    activity.sync(host.running_scripts());
+    assert!(activity.is_held());
+    host.suspend();
+    activity.sync(host.running_scripts());
+    assert!(!activity.is_held());
 }
 
 #[test]
@@ -344,6 +365,16 @@ fn distinct_inputs_markets_or_construction_keep_separate_controllers() {
     let (_, mut host) = setup(&[row(1, source), inputs, symbol, synthetic]);
     assert!(update(&mut host, &market(), NOW).is_empty());
     assert_eq!(host.running.len(), 4);
+}
+
+#[test]
+fn a_run_built_for_another_bar_delay_is_built_again() {
+    let (_, mut host) = setup(&[row(1, "//@version=6\nindicator(\"S\")")]);
+    update(&mut host, &market(), NOW);
+    host.running[0].key.delay = Some(std::time::Duration::from_secs(900));
+    update(&mut host, &market(), NOW);
+    assert_eq!(host.running.len(), 1);
+    assert_eq!(host.running[0].key.delay, None);
 }
 
 #[test]

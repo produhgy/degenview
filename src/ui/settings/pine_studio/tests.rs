@@ -3,6 +3,7 @@ use crate::model::editor_theme::{ColorKey, Rgba, SyntaxRole, ThemeSource};
 use crate::service::work_queue::Pending;
 use crate::ui::editor_appearance::{Appearance, RestorePublished, current, editor_font};
 use crate::ui::render_tests::{Screen, gallery_dir};
+use crate::ui::settings::theme_parts::{TILE_GAP, tile_width};
 use crate::ui::theme::{AppTheme, RestoreDefaultTheme};
 use eframe::egui::{Event, Modifiers, PointerButton, Vec2};
 use std::path::PathBuf;
@@ -83,11 +84,11 @@ fn click_at(position: egui::Pos2) -> Vec<Event> {
 #[test]
 fn the_page_is_in_the_sidebar_after_appearance() {
     use crate::ui::settings::window::SettingsSection as S;
-    assert_eq!(S::ALL.len(), 20);
+    assert_eq!(S::ALL.len(), 16);
     let visible: Vec<_> = S::visible().collect();
     assert_eq!(visible[1], S::PineStudio);
     assert_eq!(S::PineStudio.title(), "Pine Studio");
-    // The sidebar still fits the smallest window Settings can be, with every section shown.
+    // The sidebar still fits the smallest window Settings can be.
     use crate::ui::settings::window::{MIN_SIZE, SIDEBAR_ROW, SIDEBAR_TOP};
     assert!(SIDEBAR_TOP + SIDEBAR_ROW * S::ALL.len() as f32 <= MIN_SIZE.y);
 }
@@ -348,7 +349,10 @@ fn a_theme_deleted_while_it_is_open_closes_the_editor() {
         .host
         .create("Gone", ThemeSource::BuiltIn(BuiltInTheme::Light))
         .unwrap();
-    rig.state.mode = Mode::Editing(Box::new(Editing::new(rig.host.theme(id).unwrap())));
+    rig.state.mode = Mode::Editing(Box::new(Editing::new(
+        rig.host.theme(id).unwrap(),
+        &rig.host.view(),
+    )));
     rig.settle();
     assert!(matches!(rig.state.mode, Mode::Editing(_)));
     rig.host.delete(id).unwrap();
@@ -599,7 +603,10 @@ fn gallery() {
             if shape == "small" {
                 continue;
             }
-            rig.state.mode = Mode::Editing(Box::new(Editing::new(rig.host.theme(id).unwrap())));
+            rig.state.mode = Mode::Editing(Box::new(Editing::new(
+                rig.host.theme(id).unwrap(),
+                &rig.host.view(),
+            )));
             let editing = rig.settle();
             rig.screen
                 .save(&format!("pine-studio-{name}-{shape}-edit-syntax"), editing);

@@ -287,7 +287,7 @@ fn grid_frame(chart: &mut Harness) -> (Vec<String>, ChartPointer) {
         .map(|(_, text, _)| text)
         .collect();
     let mut next = None;
-    if pointer.on_overlay_card {
+    if pointer.on_control {
         next = chart.crosshair.map(|crosshair| CrosshairInfo {
             frozen: true,
             ..crosshair
@@ -352,7 +352,7 @@ fn assert_steady_at(chart: &mut Harness, at: Pos2, what: &str) {
             chart.clock += TICK;
             let (texts, pointer) = grid_frame(chart);
             let named = texts.iter().any(|text| text == "ETHUSDT");
-            (named, pointer.on_overlay_card)
+            (named, pointer.on_control)
         })
         .collect();
     assert!(
@@ -370,7 +370,7 @@ fn a_pointer_on_the_card_keeps_it_up_and_steady() {
     let (mut chart, rect) = chart_with_card_at_rest();
     assert_steady_at(&mut chart, rect.center(), "inside the card");
     let (_, pointer) = grid_frame(&mut chart);
-    assert!(pointer.on_overlay_card);
+    assert!(pointer.on_control);
 }
 
 #[test]
@@ -817,4 +817,23 @@ fn a_rows_menu_stays_open_while_the_pointer_is_on_it() {
         !texts.iter().any(|text| text == "Move to its own pane"),
         "the menu is still up: {texts:?}"
     );
+}
+
+#[test]
+fn a_point_placed_on_the_card_of_compared_markets_is_the_drawings() {
+    let (mut chart, rect) = chart_with_card_at_rest();
+    chart.tool = crate::model::Tool::TrendLine;
+    for point in [
+        Pos2::new(400.0, 300.0),
+        rect.left_center() + eframe::egui::vec2(20.0, 0.0),
+    ] {
+        chart.pointer = Some(point);
+        grid_frame(&mut chart);
+        chart.tap = true;
+        chart.clock += 1.0;
+        grid_frame(&mut chart);
+    }
+    grid_frame(&mut chart);
+    assert!(!chart.card.layer.is_placing());
+    assert_eq!(chart.commands.len(), 1);
 }

@@ -36,6 +36,8 @@ impl ChartCard {
         drag_id: u64,
     ) {
         let header_width = ui.available_width();
+        let mut controls = self.header_controls.borrow_mut();
+        controls.clear();
         // The body sets the card's own copy; the header is drawn from the market it is given.
         let places = source.quoted_decimals(symbol);
         // The right end holds the cross and little else. A chart alone in its tab has none, except
@@ -72,6 +74,10 @@ impl ChartCard {
                 0.0
             };
         let title_block_width = (header_width - reserved).max(96.0);
+        // What the title is painted on.
+        let fill = CanvasStyle::resolve(&self.appearance.canvas).fill.head();
+        let ink = theme::text_on(fill);
+        let notice_ink = theme::dimmed_on(ink, fill, 0.7);
         let title_content_width = title_block_width - 18.0;
         let show_replay_badge = replaying && header_width >= 430.0;
         let session_badge = self
@@ -104,19 +110,9 @@ impl ChartCard {
             // Top-aligned: what shares the title line is placed on it, however tall the header is.
             egui::Layout::left_to_right(egui::Align::Min),
             |ui| {
-                ui.dnd_drag_source(egui::Id::unique(("chart-drag", drag_id)), drag_id, |ui| {
-                    let (rect, _) =
-                        ui.allocate_exact_size(Vec2::new(10.0, TITLE_ROW), Sense::hover());
-                    let color = theme::text_secondary().gamma_multiply(0.7);
-                    for x in [-2.0, 2.0] {
-                        for y in [-4.0, 0.0, 4.0] {
-                            ui.painter()
-                                .circle_filled(rect.center() + Vec2::new(x, y), 1.0, color);
-                        }
-                    }
-                })
-                .response
-                .on_hover_text(tr!("Drag to reorder charts"));
+                if !self.preview {
+                    controls.push(self.drag_handle(ui, drag_id));
+                }
                 ui.vertical(|ui| {
                     ui.set_width(title_content_width);
                     ui.spacing_mut().item_spacing.y = -3.0;
@@ -135,12 +131,16 @@ impl ChartCard {
                             source,
                             true,
                         );
-                        if icon_response.settings_tip(source).clicked() {
+                        controls.push(icon_response.rect);
+                        if icon_response.settings_tip(source, self.preview).clicked() {
                             action.settings_requested = source != DataSource::CoinMarketCap;
                         }
                         // The star keeps its place however narrow the card: the words make room.
-                        let star_width =
-                            ui.spacing().item_spacing.x + header_buttons::SIZE - 2.0 * STAR_TUCK;
+                        let star_width = if self.preview {
+                            0.0
+                        } else {
+                            ui.spacing().item_spacing.x + header_buttons::SIZE - 2.0 * STAR_TUCK
+                        };
                         let title_max_width = (title_content_width
                             - 26.0
                             - star_width
@@ -179,7 +179,7 @@ impl ChartCard {
                                 || tr!("Stale").to_owned(),
                                 crate::model::labels::data_delay,
                             );
-                            let word_width = gap + measure(ui, &words, 12.0);
+                            let word_width = gap + crate::ui::kit::title_pill_size(ui, &words).x;
                             let widths = DelayWidths {
                                 words: word_width,
                                 badge: delayed.map_or(word_width, |_| {
@@ -217,19 +217,20 @@ impl ChartCard {
                             } else {
                                 (title_max_width - delay_width).max(20.0)
                             };
-                        if ui
+                        let name_response = ui
                             .scope(|ui| {
                                 ui.set_max_width(name_max_width);
                                 ui.add(
-                                    egui::Label::new(egui::RichText::new(name).size(13.0).strong())
-                                        .truncate()
-                                        .sense(Sense::click()),
+                                    egui::Label::new(
+                                        egui::RichText::new(name).size(13.0).color(ink),
+                                    )
+                                    .truncate()
+                                    .sense(Sense::click()),
                                 )
                             })
-                            .inner
-                            .settings_tip(source)
-                            .clicked()
-                        {
+                            .inner;
+                        controls.push(name_response.rect);
+                        if name_response.settings_tip(source, self.preview).clicked() {
                             action.settings_requested = source != DataSource::CoinMarketCap;
                         }
                         if let Some(context) = context {
@@ -244,23 +245,29 @@ impl ChartCard {
                                     .color(theme::text_secondary()),
                             );
                         }
-                        ui.add_space(-STAR_TUCK);
-                        let tip = if is_favorite {
-                            tr!("Remove from watchlist")
-                        } else {
-                            tr!("Add to watchlist")
-                        };
-                        header_buttons::star(ui, is_favorite, tip, watchlists, action);
-                        ui.add_space(-STAR_TUCK);
+                        if !self.preview {
+                            ui.add_space(-STAR_TUCK);
+                            let tip = if is_favorite {
+                                tr!("Remove from watchlist")
+                            } else {
+                                tr!("Add to watchlist")
+                            };
+                            let star =
+                                header_buttons::star(ui, is_favorite, ink, tip, watchlists, action);
+                            controls.push(star.rect);
+                            ui.add_space(-STAR_TUCK);
+                        }
                         match (fit.delay, delay) {
                             (Some(DelayMark::Badge), Some((Some(delayed), _, _))) => {
                                 crate::ui::kit::delay_badge(ui, delayed);
                             }
                             (Some(_), Some((delayed, words, _))) => {
-                                ui.label(
-                                    egui::RichText::new(words)
-                                        .size(12.0)
-                                        .color(crate::ui::kit::Tone::Warning.text()),
+                                crate::ui::kit::title_pill(
+                                    ui,
+                                    crate::ui::icons::Icon::Clock,
+                                    crate::ui::kit::Tone::Warning.dot(),
+                                    &words,
+                                    notice_ink,
                                 )
                                 .on_hover_text(match delayed {
                                     Some(_) => tr!("Data is delayed"),
@@ -270,42 +277,17 @@ impl ChartCard {
                             _ => {}
                         }
                         if show_replay_badge {
-                            // The size and fill of an indicator pill (chart_indicator_strip).
-                            let label = crate::ui::kit::galley(
+                            crate::ui::kit::title_pill(
                                 ui,
-                                tr!("Replay"),
-                                10.0,
-                                crate::ui::kit::MEDIUM,
-                                crate::ui::kit::primary(0.7),
-                                f32::INFINITY,
-                            );
-                            let (rect, response) = ui.allocate_exact_size(
-                                Vec2::new(8.0 + 9.0 + 4.0 + label.size().x + 8.0, 20.0),
-                                Sense::hover(),
-                            );
-                            ui.painter()
-                                .rect_filled(rect, 10.0, crate::ui::kit::primary(0.06));
-                            crate::ui::icons::paint(
-                                ui.painter(),
-                                Rect::from_center_size(
-                                    Pos2::new(rect.left() + 8.0 + 4.5, rect.center().y),
-                                    Vec2::splat(9.0),
-                                ),
                                 crate::ui::icons::Icon::ClockArrow,
                                 theme::REPLAY,
-                            );
-                            ui.painter().galley(
-                                Pos2::new(
-                                    rect.left() + 21.0,
-                                    rect.center().y - label.size().y / 2.0,
-                                ),
-                                label,
-                                crate::ui::kit::primary(0.7),
-                            );
-                            response.on_hover_text(tr!("Historical replay"));
+                                tr!("Replay"),
+                                notice_ink,
+                            )
+                            .on_hover_text(tr!("Historical replay"));
                         }
                         if let Some(session) = session_badge {
-                            session_pill(ui, session);
+                            session_pill(ui, session, notice_ink);
                         }
                         if let Some((text, color)) = &inline_change {
                             ui.label(egui::RichText::new(text).size(12.0).color(*color));
@@ -359,8 +341,9 @@ impl ChartCard {
                 });
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if header_buttons::corner(ui, closable) {
-                        action.remove_requested = true;
+                    if let Some(cross) = header_buttons::corner(ui, closable) {
+                        controls.push(cross.rect);
+                        action.remove_requested |= cross.clicked();
                     }
                     if paper_price.is_some() || self.live.pills_visible() {
                         // The header is drawn over the plot, so the pills would cover the price
@@ -375,6 +358,7 @@ impl ChartCard {
                         && let Some(side) = pills_on_title_line(
                             ui,
                             chart_trading::quick_trade_width(ui, price_text),
+                            &mut controls,
                             |ui| chart_trading::quick_trade_buttons(ui, price_text),
                         )
                     {
@@ -389,6 +373,7 @@ impl ChartCard {
                                 self.live.bid.as_deref(),
                                 self.live.ask.as_deref(),
                             ),
+                            &mut controls,
                             |ui| {
                                 crate::ui::broker::chart_trading::quick_trade_buttons(
                                     ui,
@@ -408,10 +393,47 @@ impl ChartCard {
     }
 }
 
+impl ChartCard {
+    /// The grip a chart is dragged by to another place in its grid.
+    fn drag_handle(&self, ui: &mut egui::Ui, drag_id: u64) -> Rect {
+        ui.dnd_drag_source(egui::Id::unique(("chart-drag", drag_id)), drag_id, |ui| {
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(10.0, TITLE_ROW), Sense::hover());
+            let color = theme::text_secondary().gamma_multiply(0.7);
+            for x in [-2.0, 2.0] {
+                for y in [-4.0, 0.0, 4.0] {
+                    ui.painter()
+                        .circle_filled(rect.center() + Vec2::new(x, y), 1.0, color);
+                }
+            }
+        })
+        .response
+        .on_hover_text(tr!("Drag to reorder charts"))
+        .rect
+    }
+}
+
 /// The gap between the trade pills and the price axis they must stay left of.
 const AXIS_GAP: f32 = 8.0;
 
 impl ChartCard {
+    /// Where the header's buttons stood last frame, for tests that hover them.
+    #[cfg(test)]
+    pub fn header_control_rects(&self) -> Vec<Rect> {
+        self.header_controls.borrow().clone()
+    }
+
+    /// Whether the pointer is on a button over the plot, other than the legend's and the overlay
+    /// card's, which answer for themselves.
+    pub(super) fn control_has_pointer(&self, ctx: &egui::Context) -> bool {
+        ctx.pointer_latest_pos().is_some_and(|at| {
+            let header = self.header_controls.borrow();
+            header
+                .iter()
+                .chain(&self.plot_controls)
+                .any(|rect| rect.contains(at))
+        })
+    }
+
     /// How far from the header's right edge the trade pills must end: the price axis the header is
     /// drawn over, and a gap. Zero before a plot has been drawn, which leaves the pills at the corner.
     fn axis_clearance(&self) -> f32 {
@@ -429,23 +451,25 @@ impl ChartCard {
 fn pills_on_title_line<R>(
     ui: &mut egui::Ui,
     width: f32,
+    controls: &mut Vec<Rect>,
     pills: impl FnOnce(&mut egui::Ui) -> R,
 ) -> R {
-    ui.allocate_ui_with_layout(
+    let drawn = ui.allocate_ui_with_layout(
         Vec2::new(width, ui.available_height()),
         egui::Layout::top_down(egui::Align::Min),
         |ui| {
             ui.add_space(header_buttons::TITLE_LINE - QUICK_TRADE_HEIGHT / 2.0);
             pills(ui)
         },
-    )
-    .inner
+    );
+    controls.push(drawn.response.rect);
+    drawn.inner
 }
 
 /// What says a market is late, after its name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum DelayMark {
-    /// `15 min delayed`.
+    /// The `15 min delayed` pill.
     Words,
     /// The "D" alone, where the words have no room.
     Badge,
@@ -493,54 +517,103 @@ pub(super) fn fit_title(room: f32, contexts: &[f32], delay: Option<DelayWidths>)
     }
 }
 
-/// "Pre-market", "Post-market" or "Overnight" beside a stock's name while its session is shut, with the icon in
-/// the session's colour; the size and fill of the replay badge.
-fn session_pill(ui: &mut egui::Ui, session: ExtendedSession) {
-    let words = crate::model::labels::extended_session(session);
-    let icon = crate::ui::icons::Icon::of_session(session);
-    let label = crate::ui::kit::galley(
+/// "Pre-market", "Post-market" or "Overnight" beside a stock's name while its session is shut.
+fn session_pill(ui: &mut egui::Ui, session: ExtendedSession, ink: egui::Color32) {
+    crate::ui::kit::title_pill(
         ui,
-        words,
-        10.0,
-        crate::ui::kit::MEDIUM,
-        crate::ui::kit::primary(0.7),
-        f32::INFINITY,
-    );
-    let (rect, _) = ui.allocate_exact_size(
-        Vec2::new(8.0 + 9.0 + 4.0 + label.size().x + 8.0, 20.0),
-        Sense::hover(),
-    );
-    ui.painter()
-        .rect_filled(rect, 10.0, crate::ui::kit::primary(0.06));
-    crate::ui::icons::paint(
-        ui.painter(),
-        Rect::from_center_size(
-            Pos2::new(rect.left() + 8.0 + 4.5, rect.center().y),
-            Vec2::splat(9.0),
-        ),
-        icon,
+        crate::ui::icons::Icon::of_session(session),
         theme::extended_session(session),
-    );
-    ui.painter().galley(
-        Pos2::new(rect.left() + 21.0, rect.center().y - label.size().y / 2.0),
-        label,
-        crate::ui::kit::primary(0.7),
+        crate::model::labels::extended_session(session),
+        ink,
     );
 }
 
-/// The "Chart settings" hover hint, except where a chart has no settings to open.
+/// The hover hint of the market's icon and name: "Chart settings", or the preview's market search, except where a chart has no settings to open.
 trait SettingsTip {
-    fn settings_tip(self, source: DataSource) -> Self;
+    fn settings_tip(self, source: DataSource, preview: bool) -> Self;
 }
 
 impl SettingsTip for egui::Response {
-    fn settings_tip(self, source: DataSource) -> Self {
+    fn settings_tip(self, source: DataSource, preview: bool) -> Self {
         if source == DataSource::CoinMarketCap {
             self
         } else {
             // The plot's crosshair cursor is set before the header is drawn over it.
             self.on_hover_cursor(egui::CursorIcon::PointingHand)
-                .on_hover_text(tr!("Chart settings"))
+                .on_hover_text(if preview {
+                    tr!("Search symbol")
+                } else {
+                    tr!("Chart settings")
+                })
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::editor_theme::{Rgba, contrast::contrast_ratio};
+    use crate::ui::render_tests::Screen;
+    use eframe::egui::{Color32, Shape, vec2};
+
+    /// The colour the header writes `words` in.
+    fn ink_of(card: &ChartCard, symbol: &str, source: DataSource, words: &str) -> Color32 {
+        fn find(shape: &Shape, words: &str) -> Option<Color32> {
+            match shape {
+                Shape::Vec(shapes) => shapes.iter().find_map(|shape| find(shape, words)),
+                Shape::Text(text) if text.galley.text() == words => {
+                    let own = text.galley.job.sections.first().map(|s| s.format.color);
+                    text.override_text_color
+                        .or(own.filter(|color| *color != Color32::PLACEHOLDER))
+                        .or(Some(text.fallback_color))
+                }
+                _ => None,
+            }
+        }
+        let mut screen = Screen::new(vec2(800.0, 100.0));
+        let mut draw = |ui: &mut egui::Ui| {
+            card.header(
+                ui,
+                symbol,
+                source,
+                &[],
+                false,
+                true,
+                &[],
+                &mut ChartCardAction::default(),
+                1,
+            );
+        };
+        screen.run(Vec::new(), &mut draw);
+        let output = screen.run(Vec::new(), &mut draw);
+        output
+            .shapes
+            .iter()
+            .find_map(|clipped| find(&clipped.shape, words))
+            .unwrap_or_else(|| panic!("{words} is not written"))
+    }
+
+    #[test]
+    fn the_header_can_be_read_on_whatever_the_chart_is_painted() {
+        // An option is published late, so its header says so in a pill.
+        let late = "AAPL270115C00200000";
+        for background in [[255, 255, 255, 255], [0, 0, 0, 255], [128, 128, 128, 255]] {
+            let mut card = ChartCard::default();
+            card.appearance_mut().canvas.background.solid = Some(background);
+            let rgba = |color: Color32| {
+                let [r, g, b, a] = color.to_srgba_unmultiplied();
+                Rgba::new(r, g, b, a)
+            };
+            let [r, g, b, a] = background;
+            let fill = Rgba::new(r, g, b, a);
+            for (symbol, source, words) in [
+                ("BTCUSDT", DataSource::Binance, "BTCUSDT"),
+                (late, DataSource::Yahoo, "15 min delayed"),
+            ] {
+                let ink = ink_of(&card, symbol, source, words);
+                let contrast = contrast_ratio(rgba(ink), fill);
+                assert!(contrast >= 3.0, "{ink:?} on {background:?}: {contrast}");
+            }
         }
     }
 }

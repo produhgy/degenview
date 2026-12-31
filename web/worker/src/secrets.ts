@@ -10,6 +10,7 @@ export const SECRET_HOSTS: Readonly<Record<string, readonly string[]>> = {
   OANDA_TOKEN: ["api-fxpractice.oanda.com", "api-fxtrade.oanda.com", "stream-fxpractice.oanda.com", "stream-fxtrade.oanda.com"],
   CMC_KEY: ["pro-api.coinmarketcap.com"],
   TIINGO_TOKEN: ["api.tiingo.com"],
+  TWELVEDATA_KEY: ["api.twelvedata.com"],
   BITPANDA_KEY: ["api.fusion.bitpanda.com"],
 };
 

@@ -114,6 +114,16 @@ impl ChartTemplateStore {
         self.mutate(|book| book.save(new_user_id(), name, description, appearance, now_ms()))
     }
 
+    /// Saves over the template `id`: see [`TemplateBook::save_over`].
+    pub fn save_over(
+        &mut self,
+        id: TemplateId,
+        description: &str,
+        appearance: &ChartAppearance,
+    ) -> Result<(), String> {
+        self.mutate(|book| book.save_over(id, description, appearance, now_ms()))
+    }
+
     pub fn rename(&mut self, id: TemplateId, name: &str, description: &str) -> Result<(), String> {
         self.mutate(|book| book.rename(id, name, description, now_ms()))
     }
@@ -130,7 +140,7 @@ impl ChartTemplateStore {
         self.mutate(|book| book.duplicate(id, new_user_id(), now_ms()))
     }
 
-    /// Deletes a saved template; if new charts started from it they go back to Default Dark.
+    /// Deletes a saved template; if new charts started from it they go back to the app's look.
     pub fn delete(&mut self, id: TemplateId) -> Result<(), String> {
         self.mutate(|book| book.delete(id))?;
         let store = lock(&self.store);

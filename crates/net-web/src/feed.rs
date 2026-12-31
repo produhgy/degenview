@@ -10,7 +10,7 @@
 
 use crate::sleep::sleep;
 use crate::spin::SpinLock;
-use degenview_market::venue::socket::{Frame, Keepalive, Session};
+use degenview_market::venue::socket::{Frame, Gate, Keepalive, Session};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -24,6 +24,8 @@ const PONG_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_WAIT: Duration = Duration::from_secs(3);
 /// How often the blocking loop looks at its link.
 const POLL: Duration = Duration::from_millis(15);
+/// The most a compressed message may inflate to, as in the app's `service::net::ws`.
+const MAX_INFLATED: u64 = 16 * 1024 * 1024;
 
 /// What a connection heard, in order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -97,6 +99,8 @@ impl Changes {
 struct Plan {
     url: String,
     subscribe: Vec<String>,
+    /// Held back until the server has said something, on every connection.
+    after: Option<Gate>,
     max_data_silence: Duration,
     keepalive: Keepalive,
 }
@@ -106,6 +110,7 @@ impl Plan {
         Self {
             url: session.url.clone(),
             subscribe: session.subscribe.clone(),
+            after: session.after.clone(),
             max_data_silence: session.max_data_silence,
             keepalive: session.keepalive,
         }
@@ -143,6 +148,8 @@ struct Health {
     last_data: Instant,
     ping_sent: Option<Instant>,
     beat_sent: Instant,
+    /// The session's gate has opened on this connection, or it has none.
+    gate_open: bool,
 }
 
 /// Exponential reconnect delay, 1 s doubling to 30 s, with up to a quarter of jitter.
@@ -296,6 +303,7 @@ impl<D: Dialer> Feed<D> {
                             last_data: now,
                             ping_sent: None,
                             beat_sent: now,
+                            gate_open: self.plan.after.is_none(),
                         };
                         (State::Open { link, health }, true)
                     } else {
@@ -328,7 +336,21 @@ impl<D: Dialer> Feed<D> {
                     link.send(ping);
                     health.beat_sent = now;
                 }
-                match link.poll() {
+                let heard = match (link.poll(), self.plan.keepalive) {
+                    (Some(LinkEvent::Binary(bytes)), Keepalive::Gzipped { ping, pong }) => {
+                        health.last_message = now;
+                        match inflate(&bytes) {
+                            Some(text) if text == ping => {
+                                link.send(pong);
+                                return (State::Open { link, health }, true);
+                            }
+                            Some(text) => Some(LinkEvent::Text(text)),
+                            None => return (State::Open { link, health }, true),
+                        }
+                    }
+                    (heard, _) => heard,
+                };
+                match heard {
                     Some(LinkEvent::Closed) => {
                         self.set_linked(false, on_link);
                         (State::Waiting(now + self.backoff.take()), false)
@@ -345,6 +367,15 @@ impl<D: Dialer> Feed<D> {
                         }
                         health.last_data = now;
                         self.backoff.reset();
+                        if !health.gate_open
+                            && let Some(gate) = &self.plan.after
+                            && text.contains(gate.awaits)
+                        {
+                            if !gate.then.iter().all(|message| link.send(message)) {
+                                return (self.close(link, now, After::Reconnect, on_link), true);
+                            }
+                            health.gate_open = true;
+                        }
                         if on_frame(Frame::Text(&text)) {
                             (State::Open { link, health }, true)
                         } else {
@@ -420,6 +451,57 @@ impl<D: Dialer> Feed<D> {
             until: now + CLOSE_WAIT,
             then,
         }
+    }
+}
+
+/// The text a gzip-compressed message holds; `None` for one that is not gzip, is not UTF-8 or
+/// inflates past [`MAX_INFLATED`].
+fn inflate(bytes: &[u8]) -> Option<String> {
+    use std::io::Read;
+    let mut text = String::new();
+    let mut decoder = flate2::read::GzDecoder::new(bytes).take(MAX_INFLATED + 1);
+    decoder.read_to_string(&mut text).ok()?;
+    (text.len() as u64 <= MAX_INFLATED).then_some(text)
+}
+
+/// Why a [`converse`] ended without its answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Unanswered {
+    /// The server could not be reached, or closed the connection.
+    Unreachable,
+    /// The deadline passed.
+    Silent,
+}
+
+/// One exchange over a connection of its own: subscribes as `session` says and hands every text
+/// message to `hear` until it answers `true`. Never reconnects. Blocks its thread, so never the
+/// page's.
+pub fn converse<D: Dialer>(
+    dialer: D,
+    session: &Session,
+    deadline: Duration,
+    hear: &mut dyn FnMut(&str) -> bool,
+) -> Result<(), Unanswered> {
+    let until = Instant::now() + deadline;
+    let mut feed = Feed::new(dialer, session, None, Instant::now());
+    let mut answered = false;
+    loop {
+        let wait = feed.step(Instant::now(), &mut |_| {}, &mut |frame| {
+            answered = answered || frame.text().is_some_and(&mut *hear);
+            !answered
+        });
+        if answered {
+            // Best effort: the answer is in hand, and the link closes behind it.
+            return Ok(());
+        }
+        if matches!(feed.state, State::Waiting(_) | State::Done) {
+            return Err(Unanswered::Unreachable);
+        }
+        if Instant::now() >= until {
+            feed.stop(Instant::now(), &mut |_| {});
+            return Err(Unanswered::Silent);
+        }
+        sleep(wait);
     }
 }
 
@@ -571,6 +653,7 @@ mod tests {
             host: "venue.test".to_owned(),
             port: 443,
             subscribe: vec!["sub-a".to_owned(), "sub-b".to_owned()],
+            after: None,
             max_data_silence: Duration::from_secs(60),
             keepalive,
         }
@@ -736,6 +819,85 @@ mod tests {
         fake.hear(1, LinkEvent::Open);
         step(&mut feed, t0 + Duration::from_secs(5), &mut run);
         assert_eq!(fake.wire(1).borrow().sent, ["sub-c"]);
+    }
+
+    #[test]
+    fn what_a_gate_holds_back_goes_out_once_the_server_has_said_so_on_every_connection() {
+        let fake = Fake::default();
+        let t0 = Instant::now();
+        let mut session = session(Keepalive::Frame);
+        session.after = Some(Gate {
+            awaits: "AUTHORIZED",
+            then: vec!["open".to_owned()],
+        });
+        let mut feed = Feed::new(fake.clone(), &session, None, t0);
+        let mut run = new_run();
+        for (index, at) in [(0, t0), (1, t0 + Duration::from_secs(5))] {
+            step(&mut feed, at, &mut run);
+            fake.hear(index, LinkEvent::Open);
+            fake.hear(index, LinkEvent::Text("hello".to_owned()));
+            step(&mut feed, at, &mut run);
+            assert_eq!(fake.wire(index).borrow().sent, ["sub-a", "sub-b"]);
+            for _ in 0..2 {
+                fake.hear(index, LinkEvent::Text("AUTHORIZED".to_owned()));
+            }
+            step(&mut feed, at, &mut run);
+            assert_eq!(fake.wire(index).borrow().sent, ["sub-a", "sub-b", "open"]);
+            fake.hear(index, LinkEvent::Closed);
+            step(&mut feed, at, &mut run);
+        }
+        assert_eq!(run.frames.len(), 6, "the listener hears it all");
+    }
+
+    #[test]
+    fn a_compressing_server_is_read_as_text_and_its_ping_answered() {
+        use std::io::Write;
+        let gzip = |text: &str| {
+            let mut encoder =
+                flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+            encoder.write_all(text.as_bytes()).unwrap();
+            LinkEvent::Binary(encoder.finish().unwrap())
+        };
+        let fake = Fake::default();
+        let t0 = Instant::now();
+        let keepalive = Keepalive::Gzipped {
+            ping: "Ping",
+            pong: "Pong",
+        };
+        let mut feed = Feed::new(fake.clone(), &session(keepalive), None, t0);
+        let mut run = new_run();
+        step(&mut feed, t0, &mut run);
+        fake.hear(0, LinkEvent::Open);
+        fake.hear(0, gzip("Ping"));
+        fake.hear(0, LinkEvent::Binary(b"not gzip".to_vec()));
+        fake.hear(0, gzip("tick"));
+        step(&mut feed, t0, &mut run);
+        assert_eq!(fake.wire(0).borrow().sent.last().unwrap(), "Pong");
+        assert_eq!(run.frames, ["tick"]);
+    }
+
+    #[test]
+    fn a_conversation_ends_with_its_answer_or_says_why_it_has_none() {
+        let ask = |events: &[LinkEvent]| {
+            let wire = ThreadWire::default();
+            wire.0.lock().0.extend(events.iter().cloned());
+            converse(
+                wire,
+                &session(Keepalive::Frame),
+                Duration::from_millis(50),
+                &mut |text| text == "answer",
+            )
+        };
+        let text = |text: &str| LinkEvent::Text(text.to_owned());
+        assert_eq!(
+            ask(&[LinkEvent::Open, text("other"), text("answer")]),
+            Ok(())
+        );
+        assert_eq!(
+            ask(&[LinkEvent::Open, LinkEvent::Closed]),
+            Err(Unanswered::Unreachable)
+        );
+        assert_eq!(ask(&[LinkEvent::Open]), Err(Unanswered::Silent));
     }
 
     #[test]

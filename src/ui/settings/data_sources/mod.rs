@@ -1,8 +1,7 @@
-//! Settings ▸ Data Sources: the user's sources, what each is doing, and the sheet that adds one.
+//! Settings ▸ Custom Sources: the user's sources, what each is doing, and the sheet that adds one.
 //! A pure view: it draws [`Input`] and returns [`Action`]s for `host::custom`.
 
 mod detail;
-mod dxfeed;
 mod kinds;
 mod push;
 mod sheet;
@@ -12,16 +11,15 @@ pub mod words;
 mod gallery_tests;
 
 pub use detail::LISTED;
-pub use dxfeed::DxFeedSheet;
 pub use push::{Preset, PushSheet};
 pub use sheet::{From, Sheet, Step};
 
 use crate::i18n::{tr, tr_n};
-use crate::model::custom::{Draft, DxFeedForm};
+use crate::model::custom::Draft;
 use crate::ui::icons::Icon;
 use crate::ui::kit::{self, REGULAR, SEMIBOLD, size, time_text};
 use crate::ui::settings::card::StatusMessage;
-use crate::ui::settings::window::{card, status_message};
+use crate::ui::settings::window::{card, status_message, status_message_height};
 use crate::ui::theme;
 use degenview_data::mapping::RowError;
 use degenview_data::source::{Connector, SourceDefinition};
@@ -48,6 +46,17 @@ pub struct SourceRow {
     pub covers: Option<(i64, i64)>,
     /// What a push source's card shows besides.
     pub push: Option<PushRow>,
+}
+
+impl SourceRow {
+    /// Whether "Read all" asks this source. A disabled one reads nothing, a push source is sent
+    /// to, and a stream that is up or connecting is left alone: asking it would connect it again,
+    /// and lose what it sends meanwhile.
+    fn read_all_asks(&self) -> bool {
+        let receiving = matches!(self.source.connector, Connector::Stream { .. })
+            && (self.status.state.is_live() || self.status.state == ConnectionState::Connecting);
+        self.source.enabled && self.push.is_none() && !receiving
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -89,6 +98,58 @@ pub struct DetailInput {
     pub now_ms: i64,
 }
 
+/// Above and below [`pinned`] messages, and between them.
+const PINNED_GAP: f32 = 8.0;
+
+/// Why a sheet's last attempt was refused, with what was asked: once that is changed, nothing has
+/// been refused yet.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Refused<T> {
+    asked: T,
+    said: String,
+}
+
+impl<T: PartialEq> Refused<T> {
+    pub fn new(asked: T, said: String) -> Self {
+        Self { asked, said }
+    }
+
+    /// What was said, while `now` is still what was asked.
+    pub fn of(&self, now: &T) -> Option<&str> {
+        (self.asked == *now).then_some(self.said.as_str())
+    }
+}
+
+/// What is wrong, between a sheet's scrolling form and its buttons, where it is seen without
+/// scrolling.
+fn pinned(ui: &mut egui::Ui, messages: &[String]) {
+    if messages.is_empty() {
+        return;
+    }
+    kit::sheet::inset(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = PINNED_GAP;
+        ui.add_space(PINNED_GAP);
+        for message in messages {
+            status_message(ui, message, true);
+        }
+        ui.add_space(PINNED_GAP);
+    });
+}
+
+/// How tall [`pinned`] is at this width, for a form to give up: messages wrap, and more so in a
+/// longer language.
+fn pinned_height(ui: &egui::Ui, messages: &[String]) -> f32 {
+    if messages.is_empty() {
+        return 0.0;
+    }
+    let width = ui.available_width() - 2.0 * f32::from(kit::sheet::INSET);
+    let said: f32 = messages
+        .iter()
+        .map(|message| status_message_height(ui, message, width))
+        .sum();
+    said + PINNED_GAP * (messages.len() + 1) as f32
+}
+
 /// Which source is being looked into, and which of its series.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct DetailView {
@@ -123,8 +184,6 @@ pub enum Action {
     SavePush(Box<PushSheet>),
     /// Open the sheet that adds a push source.
     AddPush,
-    /// Add the dxFeed source the sheet describes.
-    SaveDxFeed(Box<DxFeedForm>),
     /// Add a push source for the MetaTrader 5 bridge and open the sheet that connects it.
     AddMetaTrader,
     EditPush(String),
@@ -152,16 +211,25 @@ pub struct State {
     pub sheet: Option<Sheet>,
     /// The sheet of a push source, while it is open.
     pub push: Option<PushSheet>,
-    /// The sheet that adds dxFeed, while it is open.
-    pub dxfeed: Option<DxFeedSheet>,
     /// The source being looked into, in place of the list.
     pub detail: Option<DetailView>,
     /// What went wrong with the last thing asked.
     pub message: Option<StatusMessage>,
+    /// Set until the page has scrolled to a new [`State::message`].
+    reveal: bool,
     confirming: Option<(String, Destroy)>,
 }
 
+impl State {
+    /// Shows `message` on the page, scrolling to it: what was asked may be far from where it is.
+    pub fn say(&mut self, message: StatusMessage) {
+        self.message = Some(message);
+        self.reveal = true;
+    }
+}
+
 pub fn body(ui: &mut egui::Ui, state: &mut State, input: &Input, actions: &mut Vec<Action>) {
+    let mut listed = false;
     if let Some(shown) = &input.detail
         && state.detail.is_some()
     {
@@ -169,28 +237,58 @@ pub fn body(ui: &mut egui::Ui, state: &mut State, input: &Input, actions: &mut V
     } else if input.rows.is_empty() {
         kinds::choices(ui, state, actions);
     } else {
+        listed = true;
+        // Above the cards, so that neither is scrolled to.
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            read_all_button(ui, input, actions);
+            add_button(ui, state, actions);
+        });
+        ui.add_space(10.0);
+        // By the buttons it mostly answers, not under the last card.
+        if state.message.is_some() {
+            message(ui, state);
+            ui.add_space(10.0);
+        }
         for row in &input.rows {
             source_card(ui, state, row, input.now_ms, actions);
             ui.add_space(10.0);
         }
-        ui.add_space(2.0);
-        add_button(ui, state, actions);
     }
-    if let Some(message) = &state.message {
+    if !listed && state.message.is_some() {
         ui.add_space(10.0);
-        status_message(ui, &message.text(), message.is_error);
+        message(ui, state);
     }
     confirm(ui.ctx(), state, input, actions);
     sheet::show(ui.ctx(), state, actions);
     push::show(ui.ctx(), state, input, actions);
-    dxfeed::show(ui.ctx(), state, actions);
+}
+
+fn message(ui: &mut egui::Ui, state: &mut State) {
+    let Some(message) = &state.message else {
+        return;
+    };
+    let shown = ui.scope(|ui| status_message(ui, &message.text(), message.is_error));
+    if std::mem::take(&mut state.reveal) {
+        shown.response.scroll_to_me(None);
+    }
+}
+
+/// Asks every source there is something to read from, as its card's "Read now" does.
+fn read_all_button(ui: &mut egui::Ui, input: &Input, actions: &mut Vec<Action>) {
+    let asked = input.rows.iter().filter(|row| row.read_all_asks());
+    let any = asked.clone().next().is_some();
+    if kit::push_button(ui, None, tr!("Read all"), any).clicked() {
+        actions.extend(asked.map(|row| Action::ReadNow(row.source.id.clone())));
+    }
 }
 
 fn add_button(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) -> f32 {
     let button = kit::push_button(ui, Some(Icon::Plus), tr!("Add a source"), true);
-    let labels = Kind::ALL.map(Kind::menu_label);
+    let offered = Kind::offered();
+    let labels: Vec<&str> = offered.iter().map(|kind| kind.menu_label()).collect();
     kit::fitted_menu(ui, &button, egui::RectAlign::BOTTOM_START, &labels, |ui| {
-        for kind in Kind::ALL {
+        for &kind in &offered {
             if kit::menu_item(ui, kind.icon(), kind.menu_label(), true, false) {
                 kind.start(state, actions);
                 ui.close();
@@ -200,7 +298,7 @@ fn add_button(ui: &mut egui::Ui, state: &mut State, actions: &mut Vec<Action>) -
     button.rect.width()
 }
 
-fn symbols(series: &[SymbolDefinition]) -> String {
+pub(in crate::ui) fn symbols(series: &[SymbolDefinition]) -> String {
     const SHOWN: usize = 3;
     let mut text = series
         .iter()

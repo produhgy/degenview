@@ -139,6 +139,7 @@ impl ChartCard {
                     &layout.bars[view.start..view.end],
                     plot,
                     view.slot_width,
+                    layout.pane_specs.get(index)?.zoom,
                 );
                 Surface { rect: plot, scale }
             }
@@ -170,6 +171,23 @@ impl ChartCard {
             instance: id,
             surface,
             points,
+        })
+    }
+
+    /// Whether a marked point with a price is being dragged over the price chart, where the
+    /// magnet pulls it.
+    pub(in crate::ui::chart::card) fn dragging_price_point(
+        &self,
+        layout: &frame::FrameLayout,
+    ) -> bool {
+        self.marker_drag.is_some_and(|drag| {
+            !drag.released
+                && !drag.cancelled
+                && drag.grabbed.price.is_some()
+                && !layout
+                    .pane_outputs
+                    .iter()
+                    .any(|(pane, _)| *pane == drag.instance)
         })
     }
 
